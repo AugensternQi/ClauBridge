@@ -7,7 +7,7 @@ from app.core.db import get_db
 from app.core.deps import Ctx, client_ip, current_ctx, optional_user
 from app.core.ratelimit import limiter
 from app.models import User
-from app.schemas.inputs import ForgotIn, LoginIn, RegisterIn, ResetIn
+from app.schemas.inputs import ForgotIn, LoginIn, RegisterIn, ResetIn, SendCodeIn
 from app.services import auth
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -19,11 +19,30 @@ def _set_cookie(response: Response, token: str) -> None:
                         secure=s.cookie_secure, samesite="lax", path="/")
 
 
+def _code_limits(kind: str, ip: str | None, email: str) -> None:
+    limiter.hit(f"{kind}:ip:{ip}", 10, 3600)
+    limiter.hit(f"{kind}:email:{email.lower()}", 1, auth.RESEND_SECONDS)
+    limiter.hit(f"{kind}:email-hour:{email.lower()}", 5, 3600)
+
+
+_CODE_SENT = {"ok": True, "resend_after": auth.RESEND_SECONDS, "expires_in": auth.CODE_TTL_MINUTES * 60}
+
+
+@router.post("/register/send-code")
+def register_send_code(body: SendCodeIn, request: Request, db: Session = Depends(get_db)) -> dict:
+    ip = client_ip(request)
+    _code_limits("regcode", ip, body.email)
+    auth.send_register_code(db, body.email, ip)
+    db.commit()
+    return _CODE_SENT
+
+
 @router.post("/register")
 def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
     ip = client_ip(request)
-    limiter.hit(f"register:{ip}", 5, 3600)
-    user = auth.register(db, body.email, body.password, body.display_name, body.account_type, body.company_name, ip)
+    limiter.hit(f"register:{ip}", 20, 3600)
+    user = auth.register(db, body.email, body.password, body.display_name, body.account_type, body.company_name, ip,
+                         body.email_code)
     token = auth.create_session(db, user, ip, request.headers.get("user-agent"))
     db.commit()
     _set_cookie(response, token)
@@ -59,17 +78,17 @@ def me(user: User | None = Depends(optional_user)) -> dict:
 @router.post("/forgot-password")
 def forgot(body: ForgotIn, request: Request, db: Session = Depends(get_db)) -> dict:
     ip = client_ip(request)
-    limiter.hit(f"forgot:ip:{ip}", 5, 900)
-    limiter.hit(f"forgot:email:{body.email.lower()}", 3, 900)
+    _code_limits("forgot", ip, body.email)
     auth.request_password_reset(db, body.email, ip)
     db.commit()
-    return {"ok": True}
+    return _CODE_SENT
 
 
 @router.post("/reset-password")
 def reset(body: ResetIn, request: Request, db: Session = Depends(get_db)) -> dict:
     ip = client_ip(request)
     limiter.hit(f"reset:{ip}", 10, 900)
-    auth.reset_password(db, body.token, body.new_password, ip)
+    limiter.hit(f"reset:email:{body.email.lower()}", 10, 900)
+    auth.reset_password(db, body.email, body.code, body.new_password, ip)
     db.commit()
     return {"ok": True}

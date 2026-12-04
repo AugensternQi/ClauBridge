@@ -29,6 +29,18 @@ class Settings(BaseSettings):
     # "live": reserved for an automated provisioner, once authorised and compliance-reviewed.
     provisioner: Literal["mock", "manual", "live"] = "mock"
 
+    # Email delivery. "outbox": write to the email_outbox table only (development; nothing is sent).
+    # "smtp": deliver through the SMTP server below. Production without SMTP refuses to send account
+    # emails (verification codes, password reset) instead of pretending they were delivered.
+    email_mode: Literal["outbox", "smtp"] = "outbox"
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""  # e.g. "ClauBridge <noreply@your-domain>"; must be a sender the SMTP service allows
+    smtp_security: Literal["ssl", "starttls"] = "ssl"
+    smtp_timeout_seconds: int = 15
+
     session_ttl_hours: int = 24 * 14
     session_cookie_name: str = "pc_session"
     cookie_secure: bool = False
@@ -46,6 +58,10 @@ class Settings(BaseSettings):
     run_scheduler: bool = True
     scheduler_interval_seconds: int = 300
 
+    @property
+    def email_delivery_ready(self) -> bool:
+        return self.email_mode == "smtp" and bool(self.smtp_host and self.smtp_from)
+
     def assert_production_ready(self) -> None:
         if self.env != "production":
             return
@@ -62,6 +78,8 @@ class Settings(BaseSettings):
             problems.append("生产环境不能使用模拟支付，请设置 PC_PAYMENT_MODE=manual（对公转账，人工确认到账）")
         if self.provisioner == "mock":
             problems.append("生产环境不能发放模拟凭据，请设置 PC_PROVISIONER=manual（付款确认后由员工开通）")
+        if self.email_mode == "smtp" and not (self.smtp_host and self.smtp_from):
+            problems.append("PC_EMAIL_MODE=smtp 需要同时设置 PC_SMTP_HOST 与 PC_SMTP_FROM")
         if problems:
             raise RuntimeError("生产配置不安全：\n- " + "\n- ".join(problems))
 

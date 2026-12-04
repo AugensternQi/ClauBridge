@@ -80,3 +80,24 @@ class PasswordResetToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+EMAIL_CODE_PURPOSES = ("register", "reset")
+
+
+class EmailCode(Base):
+    """One-time email verification code (registration or password reset). Only an HMAC of the code is
+    stored; a code is single-use, expires, and allows a few wrong attempts before it is void."""
+
+    __tablename__ = "email_codes"
+    __table_args__ = (CheckConstraint(check_in("purpose", EMAIL_CODE_PURPOSES), name="ck_email_codes_purpose"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    purpose: Mapped[str] = mapped_column(String(16))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    ip: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -7,14 +7,14 @@ import { Countdown } from "../../components/pricing";
 import { type Promo, type PublicPlan, periodUnit, useCountdown } from "../../lib/pricing";
 import { api, patch, post } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { dateTime, relative, yuan } from "../../lib/format";
+import { dateTime, relative, yuan, yuanToCents } from "../../lib/format";
 import { ANN_LEVEL, NODE_STATUS } from "../../lib/labels";
 import type { Announcement } from "../../lib/types";
 
 /* ------------------------------------------------------------------ Plans */
 type AdminPlan = Omit<PublicPlan, "quote" | "compare"> & { is_active: boolean; sort_order: number; active_subscriptions: number };
 const emptyPlan = { code: "", name: "", tagline: "", period_months: "1", price: "", intro: "", features: "", is_active: true, is_featured: false, sort_order: "0" };
-const toCents = (v: string) => Math.round(Number(v) * 100);
+const toCents = yuanToCents;
 
 export function Plans() {
   const { can } = useAuth();
@@ -74,8 +74,8 @@ export function Plans() {
             <Field label="代码" hint="小写字母、数字、- 或 _，创建后不可修改"><input className="input" value={f.code} disabled={edit !== "new"} onChange={(e) => setF({ ...f, code: e.target.value })} /></Field>
             <Field label="名称"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={60} /></Field>
             <Field label="周期（月）" hint="创建后不可修改"><input className="input" type="number" min={1} max={36} value={f.period_months} disabled={edit !== "new"} onChange={(e) => setF({ ...f, period_months: e.target.value })} /></Field>
-            <Field label="常规价格（元）" hint="每次续费及老用户购买的价格"><input className="input" type="number" min={0.01} step={0.01} value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
-            <Field label="新用户首期价（元，可选）" hint="仅首次付款的新用户第一个周期适用；留空表示不设"><input className="input" type="number" min={0.01} step={0.01} value={f.intro} onChange={(e) => setF({ ...f, intro: e.target.value })} /></Field>
+            <Field label="常规价格（元）" hint="每次续费及老用户购买的价格"><input className="input" type="text" inputMode="decimal" autoComplete="off" placeholder="例如 699" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
+            <Field label="新用户首期价（元，可选）" hint="仅首次付款的新用户第一个周期适用；留空表示不设"><input className="input" type="text" inputMode="decimal" autoComplete="off" placeholder="例如 599" value={f.intro} onChange={(e) => setF({ ...f, intro: e.target.value })} /></Field>
           </div>
           <Field label="副标题"><input className="input" value={f.tagline} onChange={(e) => setF({ ...f, tagline: e.target.value })} maxLength={160} /></Field>
           <Field label="权益说明" hint="每行一条，最多 12 条。请只写能兑现的内容。"><textarea className="textarea" value={f.features} onChange={(e) => setF({ ...f, features: e.target.value })} /></Field>
@@ -136,6 +136,7 @@ function LaunchPromotion({ plans }: { plans: AdminPlan[] }) {
     setEditOpen(true);
   };
   const save = async () => {
+    if (!(toCents(f.price) > 0)) { setErr("请输入有效的优惠价"); return; }
     setBusy(true); setErr("");
     try {
       await patch("/api/admin/promotion", {
@@ -193,7 +194,7 @@ function LaunchPromotion({ plans }: { plans: AdminPlan[] }) {
             <input className="input" type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} />
           </Field>
           <div className="grid c2">
-            <Field label="优惠价（元）" hint="需低于该套餐的首期价"><input className="input" type="number" min={0.01} step={0.01} value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
+            <Field label="优惠价（元）" hint="需低于该套餐的首期价"><input className="input" type="text" inputMode="decimal" autoComplete="off" placeholder="例如 499" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
             <Field label="适用套餐">
               <select className="select" value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })}>
                 {plans.map((p) => <option key={p.code} value={p.code}>{p.name}（{p.code}）</option>)}

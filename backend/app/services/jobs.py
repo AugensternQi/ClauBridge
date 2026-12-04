@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.db import SessionLocal, engine
 from app.models.base import utcnow
-from app.services import billing, health, site_settings
+from app.services import billing, health, notify, site_settings
 from app.services import subscriptions as subs
 
 log = logging.getLogger("claubridge.jobs")
@@ -33,6 +33,7 @@ def run_cycle() -> dict:
                     "services_terminated": subs.terminate_after_retention(db, now, cfg.retention_days),
                     "reminders_sent": subs.send_reminders(db, now, cfg.reminder_days),
                     "nodes_checked": health.check_all(db),
+                    "emails_retried": notify.retry_failed(db),
                     "ran_at": now.isoformat(),
                 }
             log.info("job cycle: %s", result)

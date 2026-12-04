@@ -3,10 +3,10 @@ from app.models.service import Node, NodeCheck, ReminderLog, ServiceAccount, Sub
 from app.models.support import (
     Announcement, AuditLog, EmailOutbox, Notification, SiteSetting, Ticket, TicketMessage,
 )
-from app.models.user import Organization, PasswordResetToken, User, UserSession
+from app.models.user import EmailCode, Organization, PasswordResetToken, User, UserSession
 
 __all__ = [
-    "Announcement", "AuditLog", "EmailOutbox", "Node", "NodeCheck", "Notification", "Order", "Organization",
+    "Announcement", "AuditLog", "EmailCode", "EmailOutbox", "Node", "NodeCheck", "Notification", "Order", "Organization",
     "PasswordResetToken", "Payment", "Plan", "Refund", "ReminderLog", "ServiceAccount", "SiteSetting",
     "Subscription", "SubscriptionEvent", "Ticket", "TicketMessage", "User", "UserSession",
 ]

@@ -10,6 +10,8 @@ export class ApiError extends Error {
   }
 }
 
+export const SESSION_EXPIRED = "claubridge:session-expired";
+
 type Opts = { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal };
 
 export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
@@ -38,6 +40,8 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   }
   if (!res.ok) {
     const e = data?.error;
+    // Missing or expired session (not a wrong password): let the auth layer sign out and redirect.
+    if (res.status === 401 && e?.code === "unauthorized") window.dispatchEvent(new Event(SESSION_EXPIRED));
     throw new ApiError(res.status, e?.code ?? "http_" + res.status, e?.message ?? `请求失败（${res.status}），请稍后重试`, e?.fields ?? {});
   }
   return data as T;

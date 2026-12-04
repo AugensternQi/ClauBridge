@@ -174,7 +174,8 @@ def outbox(q: str | None = None, page: int = 1, page_size: int = 30, _: Ctx = De
 
     def m(e: EmailOutbox) -> dict:
         return {"id": e.id, "to": e.to_email, "subject": e.subject, "body": e.body, "status": e.status,
-                "template": e.template, "created_at": S.iso(e.created_at)}
+                "template": e.template, "created_at": S.iso(e.created_at), "sent_at": S.iso(e.sent_at),
+                "last_error": e.last_error}
 
     return S.paginate(db, query.order_by(EmailOutbox.id.desc()), page, page_size, m)
 
@@ -183,7 +184,7 @@ def outbox(q: str | None = None, page: int = 1, page_size: int = 30, _: Ctx = De
 def get_site_settings(_: Ctx = Depends(require("settings.manage")), db: Session = Depends(get_db)) -> dict:
     s = get_settings()
     return {"settings": site_settings.load(db).model_dump(exclude=site_settings.PROMO_KEYS),
-            "runtime": {"environment": s.env, "payment_mode": s.payment_mode, "provisioner": s.provisioner,
+            "runtime": {"environment": s.env, "payment_mode": s.payment_mode, "provisioner": s.provisioner, "email_ready": s.email_delivery_ready, "email_from": s.smtp_from if s.email_delivery_ready else None,
                         "scheduler": s.run_scheduler, "scheduler_interval_seconds": s.scheduler_interval_seconds}}
 
 

@@ -5,7 +5,7 @@ import { IReceipt } from "../../components/icons";
 import { Button, Callout, Empty, ErrorState, Field, LoadingBlock, Modal, PageHead, Pagination, SimTag, StatusBadge, errMsg, useToast } from "../../components/ui";
 import { api, newIdempotencyKey, post, qs } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { dateTime, relative, yuan } from "../../lib/format";
+import { dateTime, relative, yuan, yuanToCents } from "../../lib/format";
 import { PRICE_TYPE } from "../../lib/pricing";
 import { ORDER_KIND, ORDER_STATUS, PAY_METHOD } from "../../lib/labels";
 import type { Order, Paged, Refund } from "../../lib/types";
@@ -86,7 +86,7 @@ export function AdminOrderDetail() {
     catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   const doRefund = async () => {
-    const cents = Math.round(Number(rf.amount) * 100);
+    const cents = yuanToCents(rf.amount);
     if (!cents || cents <= 0 || cents > refundable) { setErr(`退款金额需在 ¥0.01 – ${yuan(refundable)} 之间`); return; }
     setBusy(true); setErr("");
     try {
@@ -147,7 +147,7 @@ export function AdminOrderDetail() {
         footer={<><Button variant="ghost" onClick={() => setRefundOpen(false)}>取消</Button><Button variant="danger" className="solid" loading={busy} disabled={rf.reason.trim().length < 2} onClick={doRefund}>确认退款</Button></>}>
         <div className="stack">
           <p className="small subtle">可退金额 {yuan(refundable)}。{o.payment_method === "manual" ? "对公转账订单需线下打款，系统仅记录。" : "将通过原支付渠道退回（模拟）。"}</p>
-          <Field label="退款金额（元）"><input className="input" type="number" min={0.01} step={0.01} max={refundable / 100} value={rf.amount} onChange={(e) => setRf({ ...rf, amount: e.target.value })} /></Field>
+          <Field label="退款金额（元）"><input className="input" type="text" inputMode="decimal" autoComplete="off" value={rf.amount} onChange={(e) => setRf({ ...rf, amount: e.target.value })} /></Field>
           <Field label="原因（客户可见）"><input className="input" value={rf.reason} onChange={(e) => setRf({ ...rf, reason: e.target.value })} maxLength={300} /></Field>
           {o.subscription_id && <label className="check"><input type="checkbox" checked={rf.terminate} onChange={(e) => setRf({ ...rf, terminate: e.target.checked })} />同时终止对应订阅（服务立即停止）</label>}
           {err && <Callout tone="danger">{err}</Callout>}

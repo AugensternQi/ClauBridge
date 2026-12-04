@@ -1,3 +1,5 @@
+import hmac
+import secrets
 from datetime import timedelta
 
 from sqlalchemy import select, update
@@ -9,29 +11,109 @@ from app.core.errors import AppError, Conflict, Unauthorized
 from app.core.security import (
     hash_password, hash_token, new_token, password_needs_rehash, validate_password_strength, verify_password,
 )
-from app.models import Organization, PasswordResetToken, User, UserSession
+from app.models import EmailCode, Organization, User, UserSession
 from app.models.base import utcnow
 from app.services import audit, site_settings
-from app.services.notify import mailer, notify
+from app.services.notify import EmailUnavailable, mailer, notify
 
 MAX_FAILED = 8
 LOCK_MINUTES = 15
+CODE_TTL_MINUTES = 10
+CODE_MAX_ATTEMPTS = 5
+RESEND_SECONDS = 60
+
+_EMAIL_DOWN = "邮件服务暂未开通，暂时无法发送验证码。请稍后再试或联系客服。"
 
 
 def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
+# ---------------------------------------------------------------- email codes
+
+def _code_hash(email: str, purpose: str, code: str) -> str:
+    return hash_token(f"{purpose}:{email}:{code}")
+
+
+def _require_email_service() -> None:
+    """Refuse up front (for every address alike) when account emails cannot actually be delivered."""
+    s = get_settings()
+    if s.env == "production" and not s.email_delivery_ready:
+        raise AppError(_EMAIL_DOWN, "email_unavailable", 503)
+
+
+def _issue_code(db: Session, email: str, purpose: str, ip: str | None) -> str:
+    """New 6-digit code for (email, purpose); any earlier unused code stops working."""
+    now = utcnow()
+    db.execute(update(EmailCode).where(EmailCode.email == email, EmailCode.purpose == purpose,
+                                       EmailCode.consumed_at.is_(None)).values(consumed_at=now))
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    db.add(EmailCode(email=email, purpose=purpose, code_hash=_code_hash(email, purpose, code), ip=ip,
+                     expires_at=now + timedelta(minutes=CODE_TTL_MINUTES)))
+    return code
+
+
+def _check_code(db: Session, email: str, purpose: str, code: str) -> EmailCode:
+    """Return the live code row if `code` matches; wrong guesses count towards a small limit."""
+    row = db.scalar(select(EmailCode).where(EmailCode.email == email, EmailCode.purpose == purpose,
+                                            EmailCode.consumed_at.is_(None))
+                    .order_by(EmailCode.id.desc()).limit(1).with_for_update())
+    invalid = AppError("验证码错误或已过期，请重新获取", "invalid_code")
+    if not row or row.expires_at <= utcnow() or row.attempts >= CODE_MAX_ATTEMPTS:
+        raise invalid
+    if not hmac.compare_digest(row.code_hash, _code_hash(email, purpose, code.strip())):
+        row.attempts += 1
+        db.commit()
+        raise invalid
+    return row
+
+
+def _send_code_email(db: Session, to: str, subject: str, intro: str, code: str, purpose: str, user_id: int | None) -> None:
+    site = site_settings.load(db).site_name
+    body = (f"你好：\n\n{intro}\n\n验证码：{code}\n\n验证码 {CODE_TTL_MINUTES} 分钟内有效，只能使用一次。"
+            f"请勿将验证码告诉任何人，{site} 的员工不会向你索要验证码。\n如果这不是你本人的操作，请忽略此邮件。\n\n—— {site}")
+    try:
+        mailer.send(db, to, subject, body, template=f"{purpose}_code", meta={"user_id": user_id},
+                    redacted_body=body.replace(code, "******"), required=True)
+    except EmailUnavailable as e:
+        raise AppError(_EMAIL_DOWN, "email_unavailable", 503) from e
+
+
+def send_register_code(db: Session, email: str, ip: str | None) -> None:
+    """Send a registration code. The answer is the same whether or not the address is registered:
+    an existing account gets a notice instead of a code, so this cannot be used to probe accounts."""
+    cfg = site_settings.load(db)
+    if not cfg.registration_open:
+        raise AppError("当前暂停开放注册，请联系客服", "registration_closed", 403)
+    _require_email_service()
+    email = normalize_email(email)
+    existing = db.scalar(select(User).where(User.email == email))
+    if existing:
+        try:
+            mailer.send(db, email, f"{cfg.site_name} 注册提醒",
+                        f"你好：\n\n有人（可能是你）尝试使用此邮箱注册 {cfg.site_name}，但该邮箱已经注册过账号。\n"
+                        f"如果忘记了密码，可以在登录页点击“忘记密码”找回。如果这不是你本人的操作，请忽略此邮件。\n\n—— {cfg.site_name}",
+                        template="register_existing", meta={"user_id": existing.id}, required=True)
+        except EmailUnavailable as e:
+            raise AppError(_EMAIL_DOWN, "email_unavailable", 503) from e
+        return
+    code = _issue_code(db, email, "register", ip)
+    _send_code_email(db, email, f"{cfg.site_name} 注册验证码", f"你正在注册 {cfg.site_name}，请在注册页面输入下面的验证码完成邮箱验证。",
+                     code, "register", None)
+
+
 def register(db: Session, email: str, password: str, display_name: str, account_type: str,
-             company_name: str | None, ip: str | None) -> User:
+             company_name: str | None, ip: str | None, email_code: str = "") -> User:
     if not site_settings.load(db).registration_open:
         raise AppError("当前暂停开放注册，请联系客服", "registration_closed", 403)
     validate_password_strength(password)
     email = normalize_email(email)
+    code_row = _check_code(db, email, "register", email_code)
     if account_type == "enterprise" and not (company_name or "").strip():
         raise AppError("企业账号请填写公司名称", "company_required")
     user = User(email=email, password_hash=hash_password(password), display_name=display_name.strip(),
-                role="customer", status="active", account_type=account_type)
+                role="customer", status="active", account_type=account_type, email_verified_at=utcnow())
+    code_row.consumed_at = utcnow()
     db.add(user)
     try:
         db.flush()
@@ -107,30 +189,34 @@ def change_password(db: Session, user: User, current: str, new: str, keep_sessio
 
 
 def request_password_reset(db: Session, email: str, ip: str | None) -> None:
-    """Always succeeds silently so the endpoint cannot be used to enumerate accounts."""
-    user = db.scalar(select(User).where(User.email == normalize_email(email)))
+    """Email a reset code to an active account. Answers identically for unknown addresses (and sends
+    nothing), so the endpoint cannot be used to find out who has an account."""
+    _require_email_service()
+    email = normalize_email(email)
+    user = db.scalar(select(User).where(User.email == email))
     if not user or user.status != "active":
         return
-    token = new_token()
-    db.add(PasswordResetToken(user_id=user.id, token_hash=hash_token(token), expires_at=utcnow() + timedelta(minutes=30)))
-    link = f"{get_settings().public_base_url}/reset-password?token={token}"
-    mailer.send(db, user.email, "重置你的登录密码",
-                f"{user.display_name}，你好：\n\n我们收到了重置密码的请求。请在 30 分钟内打开下面的链接设置新密码：\n{link}\n\n"
-                "如果这不是你本人的操作，请忽略此邮件，你的密码不会改变。", template="password_reset",
-                meta={"user_id": user.id, "reset_link": link})
+    code = _issue_code(db, email, "reset", ip)
+    _send_code_email(db, email, "重置登录密码的验证码",
+                     f"{user.display_name}，我们收到了重置登录密码的请求。请在找回密码页面输入下面的验证码并设置新密码。",
+                     code, "reset", user.id)
     audit.record(db, user, "auth.reset_requested", "user", user.id, None, ip)
 
 
-def reset_password(db: Session, token: str, new_password: str, ip: str | None) -> User:
-    row = db.scalar(select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(token)).with_for_update())
-    if not row or row.used_at or row.expires_at <= utcnow():
-        raise AppError("重置链接无效或已过期，请重新申请", "invalid_reset_token")
+def reset_password(db: Session, email: str, code: str, new_password: str, ip: str | None) -> User:
     validate_password_strength(new_password)
-    user = db.get(User, row.user_id)
+    email = normalize_email(email)
+    row = _check_code(db, email, "reset", code)
+    user = db.scalar(select(User).where(User.email == email))
+    if not user or user.status != "active":
+        raise AppError("验证码错误或已过期，请重新获取", "invalid_code")
+    now = utcnow()
+    row.consumed_at = now
     user.password_hash = hash_password(new_password)
     user.failed_login_count, user.locked_until = 0, None
-    row.used_at = utcnow()
+    user.email_verified_at = user.email_verified_at or now  # they just proved they own the inbox
     revoke_all(db, user.id)
     audit.record(db, user, "auth.password_reset", "user", user.id, None, ip)
-    notify(db, user, "security", "密码已重置", "你的登录密码已通过邮件链接重置，所有设备上的登录均已退出。", "/app/settings")
+    notify(db, user, "security", "密码已重置", "你的登录密码已通过邮箱验证码重置，所有设备上的登录均已退出。如非本人操作，请立即联系客服。",
+           "/app/settings", email=True)
     return user

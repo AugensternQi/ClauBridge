@@ -292,7 +292,7 @@ export function Outbox() {
             {q.data.items.map((m, i) => (
               <button key={m.id} onClick={() => setOpen(m)} className="row between" style={{ width: "100%", textAlign: "left", border: 0, background: "none", cursor: "pointer", padding: "13px 22px", borderTop: i ? "1px solid var(--line)" : 0 }}>
                 <div className="grow"><div className="small" style={{ fontWeight: 500 }}>{m.subject}</div><div className="tiny muted">{m.to}</div></div>
-                <span className="tiny muted nowrap">{relative(m.created_at)}</span>
+                <span className="tiny muted nowrap"><OutboxStatus m={m} /> · {relative(m.created_at)}</span>
               </button>
             ))}
             <Pagination page={page} pageSize={q.data.page_size} total={q.data.total} onPage={(p) => set({ page: p })} />
@@ -301,12 +301,22 @@ export function Outbox() {
       </div>
       <Modal wide open={!!open} onClose={() => setOpen(null)} title={open?.subject ?? ""}>
         <div className="stack" style={{ ["--gap" as any]: "10px" }}>
-          <div className="small muted">收件人：{open?.to} · {dateTime(open?.created_at)} · <span className="badge amber">未发送（模拟）</span></div>
+          <div className="small muted">收件人：{open?.to} · {dateTime(open?.created_at)} · <OutboxStatus m={open} /></div>
           <pre style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-sans)", fontSize: 14, background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 10, padding: 16, margin: 0 }}>{open?.body}</pre>
         </div>
       </Modal>
     </>
   );
+}
+
+const OUTBOX_STATUS: Record<string, [string, string]> = {
+  sent: ["已发送", "green"], queued: ["发送中", "blue"], failed: ["发送失败", "red"],
+  unsent: ["未发送（邮件服务未配置）", "amber"], simulated: ["未发送（开发环境）", "amber"],
+};
+function OutboxStatus({ m }: { m: any }) {
+  if (!m) return null;
+  const [label, tone] = OUTBOX_STATUS[m.status] ?? [m.status, ""];
+  return <><span className={`badge ${tone}`}>{label}</span>{m.last_error && m.status !== "sent" && <span className="tiny muted"> · {m.last_error}</span>}</>;
 }
 
 /* ------------------------------------------------------------------ Settings */
@@ -348,6 +358,7 @@ export function SiteSettings() {
               <dt>环境</dt><dd>{rt.environment}</dd>
               <dt>支付模式</dt><dd>{rt.payment_mode === "mock" ? "模拟支付 + 人工确认" : rt.payment_mode === "manual" ? "对公转账（人工确认到账）" : "在线支付"}</dd>
               <dt>服务开通</dt><dd>{rt.provisioner === "mock" ? "模拟开通（不分配真实资源）" : rt.provisioner === "manual" ? "人工开通（付款确认后由员工录入接入信息）" : "自动开通"}</dd>
+              <dt>邮件服务</dt><dd>{rt.email_ready ? <>已配置（SMTP，发件人 {rt.email_from}）</> : <span style={{ color: "var(--brick)" }}>未配置：无法发送注册验证码与找回密码邮件</span>}</dd>
               <dt>后台任务</dt><dd>{rt.scheduler ? `每 ${rt.scheduler_interval_seconds} 秒执行一次` : "已关闭"}</dd>
             </dl>
             <p className="tiny muted" style={{ marginTop: 12 }}>真实支付与真实开通需在完成资质、上游授权与合规审查后，由技术人员接入并修改环境变量启用。</p>

@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { api, post } from "./api";
@@ -33,14 +33,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout: async () => {
       try {
         await post("/api/auth/logout");
-      } finally {
-        qc.clear();
-        qc.setQueryData(["me"], { user: null });
+      } catch {
+        /* the server session may already be gone; sign out locally regardless */
       }
+      signOutLocally(qc);
     },
     can: (p) => !!user?.permissions.includes(p),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/**
+ * Forget the signed-in user and every cached authenticated response. "me" is updated in place (not
+ * removed) so mounted observers see `user: null` at once and RequireAuth redirects to the login page;
+ * the other queries are cancelled and removed so protected pages can't refetch or show stale data.
+ */
+export function signOutLocally(qc: QueryClient) {
+  void qc.cancelQueries({ predicate: (q) => q.queryKey[0] !== "me" && !String(q.queryKey[0]).startsWith("public-") });
+  qc.setQueryData(["me"], { user: null });
+  qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" && !String(q.queryKey[0]).startsWith("public-") });
 }
 
 export function useAuth(): AuthCtx {

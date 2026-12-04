@@ -55,3 +55,21 @@ export function periodLabel(months: number): string {
 export function initials(name: string): string {
   return (name || "?").trim().slice(0, 1).toUpperCase();
 }
+
+/**
+ * Normalise a typed amount: full-width digits and punctuation from a Chinese IME ("１２３。５", "，")
+ * become ASCII, so money fields work whichever input mode is active.
+ */
+export function asciiNumber(v: string): string {
+  return v
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[．。]/g, ".")
+    .replace(/[，,\s¥￥]/g, "")
+    .trim();
+}
+
+/** Yuan string → integer cents (NaN if not a number). */
+export function yuanToCents(v: string): number {
+  const s = asciiNumber(v);
+  return /^\d+(\.\d{0,2})?$/.test(s) ? Math.round(Number(s) * 100) : NaN;
+}

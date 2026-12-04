@@ -101,19 +101,30 @@ export function errMsg(e: unknown): string {
 /* ------------------------------------------------------------------ Modal */
 export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Callers pass a new onClose on every render. Reading it through a ref keeps the effect below tied to
+  // `open` alone: re-running it on each keystroke used to pull focus back to the first field and break
+  // Chinese IME composition in every dialog form.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.isComposing) onCloseRef.current(); };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    setTimeout(() => ref.current?.querySelector<HTMLElement>("input,textarea,select,button.primary,button.danger")?.focus(), 30);
+    const t = window.setTimeout(() => {
+      // Only move focus in if the user hasn't already put it inside the dialog.
+      if (!ref.current?.contains(document.activeElement)) {
+        ref.current?.querySelector<HTMLElement>("input,textarea,select,button.primary,button.danger")?.focus();
+      }
+    }, 30);
     return () => {
+      window.clearTimeout(t);
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = "";
       prev?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

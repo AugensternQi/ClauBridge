@@ -6,8 +6,8 @@ import App from "./App";
 import { useConfig } from "./components/brand";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ToastProvider } from "./components/ui";
-import { ApiError } from "./lib/api";
-import { AuthProvider } from "./lib/auth";
+import { ApiError, SESSION_EXPIRED } from "./lib/api";
+import { AuthProvider, signOutLocally } from "./lib/auth";
 import "./styles.css";
 
 const qc = new QueryClient({
@@ -18,6 +18,12 @@ const qc = new QueryClient({
       staleTime: 15_000,
     },
   },
+});
+
+// An expired or revoked session: sign out locally so RequireAuth sends the user to the login page
+// (with a return link) instead of the page showing "加载失败".
+window.addEventListener(SESSION_EXPIRED, () => {
+  if (qc.getQueryData<{ user: unknown }>(["me"])?.user) signOutLocally(qc);
 });
 
 /** Keeps the document title in step with the operator-configured site name. */

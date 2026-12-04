@@ -11,6 +11,7 @@ class RegisterIn(BaseModel):
     account_type: Literal["individual", "enterprise"] = "individual"
     company_name: str | None = Field(None, max_length=120)
     agree_terms: bool
+    email_code: str = Field(pattern=r"^\s*\d{6}\s*$")
 
     @field_validator("agree_terms")
     @classmethod
@@ -29,8 +30,13 @@ class ForgotIn(BaseModel):
     email: EmailStr
 
 
+class SendCodeIn(BaseModel):
+    email: EmailStr
+
+
 class ResetIn(BaseModel):
-    token: str = Field(min_length=10, max_length=200)
+    email: EmailStr
+    code: str = Field(pattern=r"^\s*\d{6}\s*$")
     new_password: str = Field(min_length=1, max_length=128)
 
 
