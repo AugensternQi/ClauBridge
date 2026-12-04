@@ -17,7 +17,7 @@ function AuthShell({ children }: { children: ReactNode }) {
           <p style={{ marginTop: 18, color: "#a8a194", fontSize: 14 }}>{data?.site_tagline}</p>
         </div>
         <div style={{ fontSize: 13, color: "#8d877b" }}>
-          {data?.payment_mode !== "live" && "当前为模拟环境 · 不会产生真实扣款"}
+          {data?.payment_mode === "mock" && "当前为模拟环境 · 不会产生真实扣款"}
         </div>
         <svg viewBox="0 0 400 400" style={{ position: "absolute", right: -120, bottom: -120, width: 420, opacity: 0.18 }} aria-hidden="true">
           {[180, 140, 100, 60].map((r) => <circle key={r} cx="200" cy="200" r={r} fill="none" stroke="#c15f3c" />)}
@@ -124,7 +124,7 @@ export function Register() {
   return (
     <AuthShell>
       <h1>创建账号</h1>
-      <p className="subtle" style={{ marginBottom: 24 }}>注册后即可选择套餐，支付完成自动开通。</p>
+      <p className="subtle" style={{ marginBottom: 24 }}>注册后即可选择套餐，付款确认后为你开通。</p>
       <form className="stack" onSubmit={submit} noValidate>
         <div className="segmented" role="group" aria-label="账号类型" style={{ alignSelf: "flex-start" }}>
           <button type="button" aria-pressed={f.account_type === "individual"} onClick={() => setF({ ...f, account_type: "individual" })}>个人</button>

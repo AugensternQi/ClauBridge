@@ -61,6 +61,9 @@ def public_plans(db: Session = Depends(get_db)) -> dict:
 def public_status(db: Session = Depends(get_db)) -> dict:
     now = utcnow()
     nodes = db.scalars(select(Node).order_by(Node.region, Node.id)).all()
+    if get_settings().env == "production":
+        # Simulated nodes are a development/drill tool; production shows only nodes with real checks.
+        nodes = [n for n in nodes if n.check_method != "simulated"]
     anns = db.scalars(select(Announcement).where(
         Announcement.is_published.is_(True), Announcement.show_on_status_page.is_(True),
         or_(Announcement.ends_at.is_(None), Announcement.ends_at > now),
@@ -76,7 +79,7 @@ def public_status(db: Session = Depends(get_db)) -> dict:
     else:
         overall = "operational"
     return {"overall": overall, "nodes": node_items, "announcements": [S.announcement(a) for a in anns],
-            "simulated": all(n["simulated"] for n in node_items) if node_items else True,
+            "simulated": bool(node_items) and any(n["simulated"] for n in node_items),
             "generated_at": now.isoformat()}
 
 

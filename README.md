@@ -4,7 +4,8 @@
 
 面向中文开发者、AI 创业团队与企业技术团队的**订阅制网络连接服务管理平台**：官网、客户中心、管理后台三端一体，覆盖注册、下单、支付、开通、续费、到期、退款、工单与运营分析的完整生命周期。
 
-> **当前为模拟环境。** 支付（`PC_PAYMENT_MODE=mock`）与服务开通（`PC_PROVISIONER=mock`）均为模拟实现，不产生真实扣款，也不分配真实网络资源；页面顶部始终显示提示条。真实支付与真实开通需在完成授权与合规审查后，按 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) 接入。
+> **运行模式。** 生产环境使用**对公转账 + 人工确认到账**（`PC_PAYMENT_MODE=manual`）与**人工开通**（`PC_PROVISIONER=manual`：付款确认后由员工开通服务，并在后台录入接入信息，客户收到通知后在客户中心查看）。在线支付与自动开通尚未接入，站点文案如实说明“在线支付暂未开放”；需在完成授权与合规审查后按 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) 接入。
+> 开发环境默认使用模拟支付与模拟开通（`mock`），页面顶部会显示“模拟环境”提示条；生产环境拒绝以 `mock` 模式启动。
 
 | 文档 | 内容 |
 |---|---|
@@ -42,7 +43,7 @@ frontend/   React 应用；nginx.conf 与 Dockerfile 用于生产
 backend/    FastAPI 应用
   app/api/        路由（public / auth / portal / admin）
   app/services/   业务规则与状态机（计费、订阅、工单、分析、定时任务）
-  app/providers/  外部系统边界（支付、开通）——目前为模拟实现
+  app/providers/  外部系统边界（支付、开通）——模拟实现（开发）与人工开通（生产）
   app/models/     数据模型；alembic/ 为迁移
   tests/          pytest 测试
 scripts/    备份与恢复
@@ -169,7 +170,9 @@ docker compose exec api python -m app.cli create-admin --email you@company.com -
 
 - 只有 `web` 容器对外发布端口（默认 `127.0.0.1:8080`）；API 与数据库只在内部网络中。
 - **HTTPS**：生产环境必须启用 HTTPS（会话 Cookie 带 `Secure`）。在宿主机上用 Caddy / nginx 或云负载均衡终止 TLS，转发到 `127.0.0.1:8080`。转发时请保留 `Host` 头。
-- API 容器启动时会自动执行配置安全检查、`alembic upgrade head` 与 `seed`。
+- API 容器启动时会自动执行配置安全检查、`alembic upgrade head` 与 `seed`。生产环境的 `seed` 只写入套餐与默认设置，不写入任何演示数据或模拟节点。
+- 上线前在后台完成：「系统设置」核对客服微信、客服邮箱与对公转账说明（填写真实收款信息）；「节点与健康」添加真实节点（TCP 检测，官网状态页只显示真实检测的节点）；最后在「套餐与定价」点击“立即正式上线”开始 1 小时上线优惠。
+- **日常开通流程**：客户下单并转账 →「订单」中确认收款 → 订阅生效、员工收到“新订阅待开通”通知 → 在订阅详情点击“录入接入信息并开通” → 客户收到通知。到期暂停、恢复、终止与客户申请重置凭据时，员工都会收到对应的待办通知。
 - 定时任务（订单超时、到期、暂停/终止、提醒、节点检测）在 API 进程内运行，用 PostgreSQL advisory lock 保证多实例时只有一个执行。
 - 每个 API 容器只运行 1 个 worker：登录/注册限流保存在进程内存中。需要水平扩展时，先按 docs/INTEGRATIONS.md 把限流迁移到共享存储。
 - 升级：`git pull && docker compose up -d --build`（迁移会自动执行；升级前先备份）。

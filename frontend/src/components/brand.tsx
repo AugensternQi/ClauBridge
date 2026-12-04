@@ -13,7 +13,7 @@ export type PublicConfig = {
   maintenance_banner: string;
   manual_payment_instructions: string;
   payment_mode: "mock" | "manual" | "live";
-  provisioner: "mock" | "live";
+  provisioner: "mock" | "manual" | "live";
   environment: string;
 };
 
@@ -44,11 +44,11 @@ export function Brand({ to = "/", suffix }: { to?: string; suffix?: string }) {
   );
 }
 
-/** Persistent strip that makes the simulated environment impossible to miss. */
+/** Persistent strip that makes a simulated (development) environment impossible to miss. */
 export function EnvBanner() {
   const { data } = useConfig();
   if (!data) return null;
-  const sim = data.payment_mode !== "live" || data.provisioner !== "live";
+  const sim = data.payment_mode === "mock" || data.provisioner === "mock";
   return (
     <>
       {data.maintenance_banner && <div className="env-banner" style={{ background: "var(--slate-soft)", color: "#3c4a59", borderColor: "#d3dae2" }}>{data.maintenance_banner}</div>}

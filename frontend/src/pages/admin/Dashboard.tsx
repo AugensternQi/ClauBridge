@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { useConfig } from "../../components/brand";
 import { BarList, ColumnChart } from "../../components/charts";
 import { IArrowRight } from "../../components/icons";
 import { Button, Callout, ErrorState, LoadingBlock, PageHead, errMsg, useToast } from "../../components/ui";
@@ -20,6 +21,7 @@ type Dash = {
 
 export default function Dashboard() {
   const [demo, setDemo] = useState(false);
+  const production = useConfig().data?.environment === "production";
   const { can } = useAuth();
   const toast = useToast();
   const [running, setRunning] = useState(false);
@@ -48,10 +50,12 @@ export default function Dashboard() {
     <>
       <PageHead title="经营概览" desc={d ? `数据更新于 ${dateTime(d.generated_at)}` : undefined}
         actions={<>
-          <div className="segmented" role="group" aria-label="数据范围">
-            <button aria-pressed={!demo} onClick={() => setDemo(false)}>真实数据</button>
-            <button aria-pressed={demo} onClick={() => setDemo(true)}>含演示数据</button>
-          </div>
+          {!production && (
+            <div className="segmented" role="group" aria-label="数据范围">
+              <button aria-pressed={!demo} onClick={() => setDemo(false)}>真实数据</button>
+              <button aria-pressed={demo} onClick={() => setDemo(true)}>含演示数据</button>
+            </div>
+          )}
           {can("system.run_jobs") && <Button size="sm" loading={running} onClick={runJobs}>立即执行后台任务</Button>}
         </>} />
       {q.isLoading && <div className="card"><LoadingBlock rows={6} /></div>}
@@ -59,7 +63,7 @@ export default function Dashboard() {
       {d && (
         <div className="stack" style={{ ["--gap" as any]: "22px" }}>
           {demo ? <Callout tone="warn">当前统计包含演示数据，仅用于查看界面效果，请勿用于经营决策。</Callout>
-            : <Callout tone="info">以下指标仅统计真实记录，已排除所有标记为演示的数据。模拟支付产生的订单在接入真实支付前也会计入，请留意区分。</Callout>}
+            : !production && <Callout tone="info">以下指标仅统计真实记录，已排除所有标记为演示的数据。开发环境中模拟支付产生的订单也会计入，请留意区分。</Callout>}
 
           <div className="card">
             <div className="card-head"><h3>待办</h3></div>

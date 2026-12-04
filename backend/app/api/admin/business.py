@@ -181,6 +181,16 @@ def retry(sub_id: int, ctx: Ctx = Depends(require("subscriptions.manage")), db: 
     return _sub_out(db, subs.retry_provision(db, sub_id, ctx.user, ctx.ip))
 
 
+class CredentialIn(BaseModel):
+    credential: str = Field(min_length=4, max_length=2000)
+
+
+@router.post("/subscriptions/{sub_id}/credential")
+def set_credential(sub_id: int, body: CredentialIn, ctx: Ctx = Depends(require("subscriptions.manage")),
+                   db: Session = Depends(get_db)) -> dict:
+    return _sub_out(db, subs.set_credential(db, sub_id, body.credential.strip(), ctx.user, ctx.ip))
+
+
 class BulkExtendIn(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=500)
     days: int = Field(ge=1, le=366)

@@ -15,8 +15,8 @@
 #   scripts/public-tunnel.sh stop     # stop everything started by this script
 #
 # Runs in PRODUCTION mode against its own database (privateconnect_public): no demo accounts,
-# generated secrets, Secure cookies, API docs disabled. Payments and provisioning stay simulated
-# (PC_PAYMENT_MODE=mock, PC_PROVISIONER=mock). Everything binds to 127.0.0.1; only the tunnel is public.
+# generated secrets, Secure cookies, API docs disabled. Production modes: bank transfer confirmed by
+# staff (PC_PAYMENT_MODE=manual) and staff-delivered access details (PC_PROVISIONER=manual). Everything binds to 127.0.0.1; only the tunnel is public.
 # State (secrets, owner credentials, logs, pids) lives in .public/ (git-ignored, mode 700).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -93,7 +93,7 @@ start() {
 
   export PC_ENV=production
   export PC_DATABASE_URL="postgresql+psycopg://localhost/$DB_NAME"
-  export PC_PAYMENT_MODE=mock PC_PROVISIONER=mock
+  export PC_PAYMENT_MODE=manual PC_PROVISIONER=manual
   export PC_COOKIE_SECURE=true
   if [ "$(cat "$STATE/provider")" = cloudflare ]; then
     export PC_TRUST_PROXY_HEADERS=true PC_CLIENT_IP_HEADER=cf-connecting-ip

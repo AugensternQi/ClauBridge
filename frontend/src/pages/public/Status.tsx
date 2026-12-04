@@ -68,7 +68,7 @@ export default function Status() {
             <div className="card">
               <div className="card-head"><h3>节点</h3><span className="tiny muted">近 7 日可用率根据自动检测记录计算</span></div>
               {d.nodes.length === 0 ? (
-                <p className="muted" style={{ padding: 22 }}>暂无节点信息。</p>
+                <p className="muted" style={{ padding: 22 }}>服务节点接入监测后，将在这里实时显示运行状态。</p>
               ) : (
                 d.nodes.map((n, i) => (
                   <div key={n.id} className="row between wrap" style={{ padding: "16px 22px", borderTop: i ? "1px solid var(--line)" : 0 }}>

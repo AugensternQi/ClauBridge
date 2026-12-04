@@ -33,7 +33,7 @@ class SiteConfig(BaseModel):
     refund_window_days: int = Field(3, ge=0, le=30)
     manual_payment_instructions: str = Field(
         "如需对公转账，请先联系客服获取收款信息。转账完成后在订单页填写付款备注（如转账流水号后四位），"
-        "客服核对到账后会为你确认订单，服务将自动开通。",
+        "客服核对到账后会为你确认订单并安排开通。",
         max_length=600,
     )
     maintenance_banner: str = Field("", max_length=200)

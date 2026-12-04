@@ -141,7 +141,7 @@ def overview(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> 
     if awaiting_me:
         actions.append({"kind": "support", "title": f"{awaiting_me} 个工单等待你回复", "detail": "客服已回复，请查看。", "link": "/app/tickets"})
     if not subs_rows and not pending:
-        actions.append({"kind": "buy", "title": "选择套餐，开通服务", "detail": "月付或年付，支付后自动开通。", "link": "/app/purchase"})
+        actions.append({"kind": "buy", "title": "选择套餐，开通服务", "detail": "月付或年付，付款确认后开通。", "link": "/app/purchase"})
 
     return {"subscriptions": [S.subscription(s) for s in subs_rows], "pending_orders": [S.order(o) for o in pending],
             "open_tickets": open_tickets, "unread_notifications": unread, "actions": actions,
@@ -185,7 +185,7 @@ def reveal(sub_id: int, ctx: Ctx = Depends(current_ctx), db: Session = Depends(g
     limiter.hit(f"reveal:{ctx.user.id}", 20, 3600)
     value = subs.reveal_credential(db, ctx.user, sub_id, ctx.ip)
     db.commit()
-    return {"credential": value, "simulated": True}
+    return {"credential": value, "simulated": subs.provisioner.name == "mock"}
 
 
 @router.post("/subscriptions/{sub_id}/credential/rotate")
@@ -193,7 +193,7 @@ def rotate(sub_id: int, ctx: Ctx = Depends(current_ctx), db: Session = Depends(g
     limiter.hit(f"rotate:{ctx.user.id}", 5, 3600)
     subs.rotate_credential(db, ctx.user, sub_id, ctx.ip)
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "requested": subs.provisioner.name == "manual"}
 
 
 # ---------------------------------------------------------------- orders & checkout

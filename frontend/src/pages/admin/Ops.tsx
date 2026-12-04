@@ -346,8 +346,8 @@ export function SiteSettings() {
           <div className="card-body">
             <dl className="kv">
               <dt>环境</dt><dd>{rt.environment}</dd>
-              <dt>支付模式</dt><dd>{rt.payment_mode === "mock" ? "模拟支付 + 人工确认" : rt.payment_mode === "manual" ? "仅人工确认" : "真实支付"}</dd>
-              <dt>服务开通</dt><dd>{rt.provisioner === "mock" ? "模拟开通（不分配真实资源）" : "真实开通"}</dd>
+              <dt>支付模式</dt><dd>{rt.payment_mode === "mock" ? "模拟支付 + 人工确认" : rt.payment_mode === "manual" ? "对公转账（人工确认到账）" : "在线支付"}</dd>
+              <dt>服务开通</dt><dd>{rt.provisioner === "mock" ? "模拟开通（不分配真实资源）" : rt.provisioner === "manual" ? "人工开通（付款确认后由员工录入接入信息）" : "自动开通"}</dd>
               <dt>后台任务</dt><dd>{rt.scheduler ? `每 ${rt.scheduler_interval_seconds} 秒执行一次` : "已关闭"}</dd>
             </dl>
             <p className="tiny muted" style={{ marginTop: 12 }}>真实支付与真实开通需在完成资质、上游授权与合规审查后，由技术人员接入并修改环境变量启用。</p>

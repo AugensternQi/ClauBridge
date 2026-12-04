@@ -58,4 +58,34 @@ class MockProvisioner:
         return self._credential()
 
 
-provisioner: Provisioner = MockProvisioner()
+class ManualProvisioner:
+    """Staff deliver access details by hand after payment (PC_PROVISIONER=manual).
+
+    The platform records the work and notifies staff; it never contacts network infrastructure.
+    Subscriptions wait in "provisioning" until staff enter the access details in the admin portal.
+    """
+    name = "manual"
+
+    def provision(self, sub_no: str, node_code: str) -> ProvisionResult:  # not called: handled by the service layer
+        raise ProvisionError("人工开通模式下由员工录入接入信息")
+
+    def suspend(self, external_ref: str) -> None:
+        return None
+
+    def resume(self, external_ref: str) -> None:
+        return None
+
+    def terminate(self, external_ref: str) -> None:
+        return None
+
+    def rotate_credential(self, external_ref: str) -> str:
+        raise ProvisionError("人工开通模式下由员工重置接入信息")
+
+
+def _select() -> Provisioner:
+    from app.core.config import get_settings
+
+    return ManualProvisioner() if get_settings().provisioner == "manual" else MockProvisioner()
+
+
+provisioner: Provisioner = _select()

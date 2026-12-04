@@ -75,7 +75,9 @@ export const ROLE: Record<string, string> = { customer: "客户", support: "客�
 export const EVENT: Record<string, string> = {
   activated: "订阅开通",
   renewed: "续费成功",
-  provisioned: "服务已分配",
+  provisioned: "服务已开通",
+  awaiting_setup: "等待开通",
+  credential_reset_requested: "申请重置凭据",
   provision_failed: "服务开通失败",
   suspended: "订阅被暂停",
   restored: "订阅已恢复",

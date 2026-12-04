@@ -15,7 +15,7 @@ from calendar import monthrange
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.core.errors import AppError, InvalidTransition, NotFound
 from app.core.security import decrypt_field, encrypt_field
@@ -74,6 +74,8 @@ def provision(db: Session, sub: Subscription, actor: User | None = None) -> Serv
         db.flush()
     elif svc.status in ("active", "suspended"):
         return svc
+    if provisioner.name == "manual":
+        return _await_manual_setup(db, sub, svc, actor)
     node = choose_node(db)
     if node is None:
         svc.status, svc.last_error = "failed", "暂无可分配的节点"
@@ -94,6 +96,35 @@ def provision(db: Session, sub: Subscription, actor: User | None = None) -> Serv
     return svc
 
 
+def _await_manual_setup(db: Session, sub: Subscription, svc: ServiceAccount, actor: User | None) -> ServiceAccount:
+    """Manual mode: the service waits for staff to set it up and enter the access details."""
+    node = choose_node(db)
+    if node is not None:
+        svc.node_id = node.id
+    svc.status, svc.provider, svc.last_error, svc.terminated_at = "provisioning", "manual", None, None
+    svc.external_ref = svc.external_ref or f"manual-{sub.sub_no.lower()}"
+    log_event(db, sub, "awaiting_setup", None, actor)
+    _staff_task(db, sub, "service_pending", "新订阅待开通",
+                f"订阅 {sub.sub_no} 已付款，请为客户开通服务，并在订阅详情中录入接入信息。")
+    return svc
+
+
+def _staff_task(db: Session, sub: Subscription, kind: str, title: str, body: str) -> None:
+    from app.services.notify import notify_staff
+
+    notify_staff(db, "subscriptions.manage", kind, title, body, f"/admin/subscriptions/{sub.id}")
+
+
+def _manual_action(svc: ServiceAccount, title: str, action: str) -> None:
+    """Manual mode: changes to the real service are carried out by staff, so tell them."""
+    if svc.provider != "manual":
+        return
+    db = object_session(svc)
+    sub = db.get(Subscription, svc.subscription_id) if db else None
+    if sub is not None:
+        _staff_task(db, sub, "service_action", title, f"订阅 {sub.sub_no}：{action}")
+
+
 def _notify_staff_provision_failure(db: Session, sub: Subscription, error: str) -> None:
     from app.services.notify import notify_staff
 
@@ -105,6 +136,7 @@ def _svc_suspend(svc: ServiceAccount | None) -> None:
     if svc and svc.status == "active":
         provisioner.suspend(svc.external_ref or "")
         svc.status = "suspended"
+        _manual_action(svc, "需要暂停服务", "订阅已到期或被暂停，请停用该客户的接入。")
 
 
 def _svc_resume_or_provision(db: Session, sub: Subscription, actor: User | None) -> None:
@@ -112,6 +144,7 @@ def _svc_resume_or_provision(db: Session, sub: Subscription, actor: User | None)
     if svc and svc.status == "suspended":
         provisioner.resume(svc.external_ref or "")
         svc.status = "active"
+        _manual_action(svc, "需要恢复服务", "订阅已恢复，请重新启用该客户的接入。")
     elif svc is None or svc.status in ("terminated", "failed", "provisioning"):
         provision(db, sub, actor)
 
@@ -120,6 +153,8 @@ def _svc_terminate(svc: ServiceAccount | None) -> None:
     if svc and svc.status in ("active", "suspended", "failed", "provisioning"):
         if svc.external_ref:
             provisioner.terminate(svc.external_ref)
+        if svc.status != "provisioning":
+            _manual_action(svc, "需要回收服务", "订阅已终止，请回收该客户的接入资源。")
         svc.status, svc.credential_encrypted, svc.terminated_at = "terminated", None, utcnow()
 
 
@@ -243,6 +278,28 @@ def retry_provision(db: Session, sub_id: int, actor: User, ip: str | None) -> Su
     return sub
 
 
+def set_credential(db: Session, sub_id: int, value: str, actor: User, ip: str | None) -> Subscription:
+    """Staff enter the access details for a manually set-up service (stored encrypted, never logged)."""
+    sub = lock(db, sub_id)
+    svc = sub.service
+    if sub.status != "active" or not svc or svc.status not in ("provisioning", "active", "failed"):
+        raise InvalidTransition("只有生效中、已分配服务的订阅可以录入接入信息")
+    first = svc.status != "active"
+    svc.credential_encrypted, svc.credential_rotated_at = encrypt_field(value), utcnow()
+    svc.status, svc.last_error = "active", None
+    log_event(db, sub, "provisioned" if first else "credential_rotated", None, actor)
+    audit.record(db, actor, "service.set_credential", "subscription", sub.id, {"first_delivery": first}, ip)
+    user = db.get(User, sub.user_id)
+    if first:
+        notify(db, user, "service_ready", "服务已开通",
+               f"订阅 {sub.sub_no} 已开通，可在客户中心查看接入信息。", f"/app/subscriptions/{sub.id}", email=True)
+    else:
+        notify(db, user, "credential_rotated", "接入信息已更新",
+               f"订阅 {sub.sub_no} 的接入信息已更新，旧信息即将失效。如非本人申请，请立即联系客服。",
+               f"/app/subscriptions/{sub.id}", email=True)
+    return sub
+
+
 # ---------------------------------------------------------------- customer actions
 
 def get_owned(db: Session, user: User, sub_id: int) -> Subscription:
@@ -284,6 +341,16 @@ def rotate_credential(db: Session, user: User, sub_id: int, ip: str | None) -> N
     svc = sub.service
     if sub.status != "active" or not svc or svc.status != "active":
         raise InvalidTransition("服务当前不可用，无法重置凭据")
+    if svc.provider == "manual":
+        # Staff issue the new access details; the current ones keep working until then.
+        log_event(db, sub, "credential_reset_requested", None, user)
+        audit.record(db, user, "service.request_credential_reset", "subscription", sub.id, None, ip)
+        _staff_task(db, sub, "service_action", "客户申请重置接入信息",
+                    f"订阅 {sub.sub_no} 的客户申请重置接入信息，请重新签发并在订阅详情中录入。")
+        notify(db, user, "credential_reset_requested", "已收到重置申请",
+               f"订阅 {sub.sub_no} 的接入信息重置申请已提交，新的接入信息录入后会通知你，在此之前原凭据仍可使用。",
+               f"/app/subscriptions/{sub.id}")
+        return
     svc.credential_encrypted = encrypt_field(provisioner.rotate_credential(svc.external_ref or ""))
     svc.credential_rotated_at = utcnow()
     log_event(db, sub, "credential_rotated", None, user)

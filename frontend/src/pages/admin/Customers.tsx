@@ -1,3 +1,4 @@
+import { useConfig } from "../../components/brand";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -17,6 +18,7 @@ type Customer = { id: number; email: string; display_name: string; status: strin
 const USER_STATUS: Record<string, [string, string]> = { active: ["正常", "green"], disabled: ["已停用", "red"] };
 
 export function Customers() {
+  const production = useConfig().data?.environment === "production";
   const { values: f, page, set } = useUrlFilters({ q: "", status: "", account_type: "", demo: "1" });
   const nav = useNavigate();
   const q = useQuery({
@@ -32,7 +34,7 @@ export function Customers() {
           <SearchBox value={f.q} onChange={(v) => set({ q: v })} placeholder="搜索邮箱、称呼、公司、微信" />
           <select className="select sm" value={f.status} onChange={(e) => set({ status: e.target.value })} aria-label="状态"><option value="">全部状态</option><option value="active">正常</option><option value="disabled">已停用</option></select>
           <select className="select sm" value={f.account_type} onChange={(e) => set({ account_type: e.target.value })} aria-label="类型"><option value="">全部类型</option><option value="individual">个人</option><option value="enterprise">企业</option></select>
-          <label className="check small"><input type="checkbox" checked={f.demo === "1"} onChange={(e) => set({ demo: e.target.checked ? "1" : "0" })} />显示演示数据</label>
+          {!production && <label className="check small"><input type="checkbox" checked={f.demo === "1"} onChange={(e) => set({ demo: e.target.checked ? "1" : "0" })} />显示演示数据</label>}
         </div>
         {q.isLoading && <LoadingBlock />}
         {q.isError && <ErrorState error={q.error} onRetry={() => q.refetch()} />}

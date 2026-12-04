@@ -107,6 +107,8 @@ export function AdminSubscriptionDetail() {
   const [days, setDays] = useState("0");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [credOpen, setCredOpen] = useState(false);
+  const [credText, setCredText] = useState("");
   if (q.isLoading) return <div className="card"><LoadingBlock rows={6} /></div>;
   if (q.isError) return <div className="card"><ErrorState error={q.error} /></div>;
   const { subscription: s, events, orders } = q.data!;
@@ -116,6 +118,11 @@ export function AdminSubscriptionDetail() {
   };
   const manage = can("subscriptions.manage");
   const svc = s.service;
+  const saveCred = async () => {
+    setBusy(true);
+    try { await act("credential", { credential: credText }, svc?.status === "active" ? "接入信息已更新，已通知客户" : "已开通并通知客户"); setCredOpen(false); setCredText(""); }
+    catch (e) { toast(errMsg(e), "error"); } finally { setBusy(false); }
+  };
 
   return (
     <>
@@ -150,11 +157,20 @@ export function AdminSubscriptionDetail() {
                 {svc.last_error && <><dt>错误</dt><dd style={{ color: "var(--brick)" }}>{svc.last_error}</dd></>}
               </dl>
             ) : <p className="small muted">未分配</p>}
-            {manage && s.status === "active" && svc?.status !== "active" && (
+            {manage && s.status === "active" && svc?.provider === "manual" && ["provisioning", "active", "failed"].includes(svc.status) && (
+              <div><Button size="sm" variant={svc.status === "active" ? "secondary" : "primary"} onClick={() => setCredOpen(true)}>{svc.status === "active" ? "更新接入信息" : "录入接入信息并开通"}</Button></div>
+            )}
+            {manage && s.status === "active" && svc?.provider !== "manual" && svc?.status !== "active" && (
               <div><Button size="sm" variant="primary" loading={busy} onClick={async () => { setBusy(true); try { await act("retry-provision", {}, "已重新尝试开通"); } catch (e) { toast(errMsg(e), "error"); } finally { setBusy(false); } }}>重新开通服务</Button></div>
             )}
           </div>
         </div>
+        <Modal open={credOpen} onClose={() => setCredOpen(false)} title={svc?.status === "active" ? "更新接入信息" : "录入接入信息并开通"}
+          footer={<><Button variant="ghost" onClick={() => setCredOpen(false)}>取消</Button><Button variant="primary" loading={busy} disabled={credText.trim().length < 4} onClick={saveCred}>保存并通知客户</Button></>}>
+          <Field label="接入信息" hint="客户在订阅详情页查看。加密保存，不写入日志；保存后客户会收到站内通知和邮件。">
+            <textarea className="input" rows={5} value={credText} onChange={(e) => setCredText(e.target.value)} maxLength={2000} style={{ fontFamily: "var(--mono, monospace)" }} />
+          </Field>
+        </Modal>
         <div className="grid c2" style={{ alignItems: "start" }}>
           <div className="card">
             <div className="card-head"><h3>生命周期记录</h3></div>

@@ -32,7 +32,7 @@ from app.services.subscriptions import add_months
 PLANS = [
     dict(code="monthly", name="月付", tagline="按月订阅，灵活开始", period_months=1, price_cents=69900,
          intro_price_cents=59900, sort_order=1,
-         features=["独享接入凭据，可随时自助重置", "多地区节点，自动分配负载较低的节点", "到期前 7 / 3 / 1 天提醒",
+         features=["独享接入凭据，支持随时重置", "多地区节点，按负载分配", "到期前 7 / 3 / 1 天提醒",
                    "工单与微信客服支持", "可随时续费或改为年付"]),
     dict(code="annual", name="年付", tagline="一次开通，全年省心", period_months=12, price_cents=700000, sort_order=2,
          is_featured=True,
@@ -51,12 +51,15 @@ def seed() -> None:
         for p in PLANS:
             if not db.scalar(select(Plan).where(Plan.code == p["code"])):
                 db.add(Plan(**p, currency="CNY"))
-        for n in NODES:
-            if not db.scalar(select(Node).where(Node.code == n["code"])):
-                db.add(Node(**n, check_method="simulated", simulated_state="online", status="online"))
+        # Simulated nodes are for development only; in production staff add real nodes (TCP-checked).
+        production = get_settings().env == "production"
+        if not production:
+            for n in NODES:
+                if not db.scalar(select(Node).where(Node.code == n["code"])):
+                    db.add(Node(**n, check_method="simulated", simulated_state="online", status="online"))
         db.commit()
         health.check_all(db)
-    print("✓ 已写入默认套餐与模拟节点")
+    print("✓ 已写入默认套餐" + ("" if production else "与开发用模拟节点"))
 
 
 def create_admin(email: str, name: str, role: str) -> None:

@@ -25,7 +25,9 @@ class Settings(BaseSettings):
 
     # "mock": simulated cashier available; "manual": only staff confirmation; "live": reserved for a real provider.
     payment_mode: Literal["mock", "manual", "live"] = "mock"
-    provisioner: Literal["mock", "live"] = "mock"
+    # "mock": simulated credentials (development only); "manual": staff deliver access details after payment;
+    # "live": reserved for an automated provisioner, once authorised and compliance-reviewed.
+    provisioner: Literal["mock", "manual", "live"] = "mock"
 
     session_ttl_hours: int = 24 * 14
     session_cookie_name: str = "pc_session"
@@ -56,6 +58,10 @@ class Settings(BaseSettings):
             problems.append("生产环境必须设置 PC_COOKIE_SECURE=true（HTTPS）")
         if self.payment_mode == "live" or self.provisioner == "live":
             problems.append("live 支付/开通尚未实现，需完成授权与合规审查后接入")
+        if self.payment_mode == "mock":
+            problems.append("生产环境不能使用模拟支付，请设置 PC_PAYMENT_MODE=manual（对公转账，人工确认到账）")
+        if self.provisioner == "mock":
+            problems.append("生产环境不能发放模拟凭据，请设置 PC_PROVISIONER=manual（付款确认后由员工开通）")
         if problems:
             raise RuntimeError("生产配置不安全：\n- " + "\n- ".join(problems))
 

@@ -95,18 +95,21 @@ export default function SubscriptionDetail() {
                   <dt>凭据更新</dt><dd>{svc.credential_rotated_at ? relative(svc.credential_rotated_at) : "—"}</dd>
                 </dl>
                 {svc.status === "failed" && <Callout tone="warn">{svc.last_error}</Callout>}
+                {svc.status === "provisioning" && s.status === "active" && (
+                  <Callout tone="info">付款已确认，我们正在为你开通服务。开通完成后会通过站内通知和邮件告诉你，接入信息将显示在这里。</Callout>
+                )}
                 {svc.status === "active" && s.status === "active" && (
                   <div className="stack" style={{ ["--gap" as any]: "10px" }}>
                     <div className="label row" style={{ ["--gap" as any]: "6px" }}><IKey size={15} />接入凭据</div>
                     {cred ? (
                       <div className="stack" style={{ ["--gap" as any]: "8px" }}>
                         <CopyChip value={cred} label="接入凭据" />
-                        <p className="tiny muted">请勿分享给他人。模拟环境中的凭据仅用于演示，无法用于真实连接。</p>
+                        <p className="tiny muted">请勿分享给他人。{svc.simulated && "模拟环境中的凭据仅用于演示，无法用于真实连接。"}</p>
                       </div>
                     ) : (
                       <div><Button size="sm" loading={revealing} onClick={reveal}><IEye size={15} />查看凭据</Button></div>
                     )}
-                    <div><button className="linkish small row" style={{ ["--gap" as any]: "5px" }} onClick={() => setRotateOpen(true)}><IRefresh size={14} />重置凭据</button></div>
+                    <div><button className="linkish small row" style={{ ["--gap" as any]: "5px" }} onClick={() => setRotateOpen(true)}><IRefresh size={14} />{svc.provider === "manual" ? "申请重置凭据" : "重置凭据"}</button></div>
                   </div>
                 )}
               </>
@@ -143,9 +146,15 @@ export default function SubscriptionDetail() {
         <p className="small muted">遇到问题？<Link to={`/app/tickets/new?subscription=${s.id}`} className="linkish">就这个订阅提交工单</Link></p>
       </div>
 
-      <ConfirmDialog open={rotateOpen} onClose={() => setRotateOpen(false)} title="重置接入凭据？" confirmText="确认重置" danger
-        body="重置后旧凭据会立即失效，所有使用旧凭据的设备需要更新配置。"
-        onConfirm={async () => { await post(`/api/me/subscriptions/${s.id}/credential/rotate`); setCred(null); toast("凭据已重置"); refresh(); }} />
+      {svc?.provider === "manual" ? (
+        <ConfirmDialog open={rotateOpen} onClose={() => setRotateOpen(false)} title="申请重置接入凭据？" confirmText="提交申请"
+          body="提交后客服会为你重新签发接入信息，录入后会通知你。新信息生效前，当前凭据仍可正常使用。"
+          onConfirm={async () => { await post(`/api/me/subscriptions/${s.id}/credential/rotate`); toast("已提交重置申请"); refresh(); }} />
+      ) : (
+        <ConfirmDialog open={rotateOpen} onClose={() => setRotateOpen(false)} title="重置接入凭据？" confirmText="确认重置" danger
+          body="重置后旧凭据会立即失效，所有使用旧凭据的设备需要更新配置。"
+          onConfirm={async () => { await post(`/api/me/subscriptions/${s.id}/credential/rotate`); setCred(null); toast("凭据已重置"); refresh(); }} />
+      )}
       <Modal open={labelOpen} onClose={() => setLabelOpen(false)} title="重命名订阅"
         footer={<><Button variant="ghost" onClick={() => setLabelOpen(false)}>取消</Button><Button variant="primary" loading={busy} onClick={saveLabel}>保存</Button></>}>
         <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} placeholder="例如：研发团队 · 北京" aria-label="订阅名称" />
