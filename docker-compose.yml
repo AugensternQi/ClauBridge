@@ -1,0 +1,45 @@
+# ClauBridge: one-host deployment
+# Database name/user stay "privateconnect" (the project's former name) so existing volumes keep working. (Mac mini with Docker Desktop / OrbStack, or any Linux server).
+#   cp .env.example .env   # then fill in secrets
+#   docker compose up -d --build
+# Only the web container publishes a port; the API and database stay on the internal network.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: privateconnect
+      POSTGRES_USER: privateconnect
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U privateconnect -d privateconnect"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      PC_DATABASE_URL: postgresql+psycopg://privateconnect:${POSTGRES_PASSWORD}@db:5432/privateconnect
+      # The API is only reachable through the web container, so its X-Real-IP is trustworthy.
+      PC_TRUST_PROXY_HEADERS: "true"
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
+
+volumes:
+  pgdata:

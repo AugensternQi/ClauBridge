@@ -1,0 +1,11 @@
+# Runtime dependencies (pinned; verified on Python 3.12, macOS arm64 and linux/amd64+arm64 wheels).
+fastapi==0.165.1
+uvicorn==0.55.0
+SQLAlchemy==2.1.9
+alembic==1.20.1
+psycopg[binary]==3.3.9
+pydantic==2.14.4
+pydantic-settings==2.16.4
+email-validator==2.4.0
+argon2-cffi==25.1.0
+cryptography==51.0.0

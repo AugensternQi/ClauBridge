@@ -1,0 +1,32 @@
+.env
+.env.*
+!.env.example
+backups/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+frontend/test-results/
+frontend/playwright-report/
+.DS_Store
+.public/
+# Local tooling and machine-specific state
+.claude/
+*.log
+*.pid
+# Secrets, keys and data that must never be published
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+secrets.*
+*credentials*

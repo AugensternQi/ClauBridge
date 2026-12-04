@@ -1,0 +1,405 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { IMegaphone, IServer } from "../../components/icons";
+import { Button, Callout, ConfirmDialog, Empty, ErrorState, Field, LoadingBlock, Modal, PageHead, SimTag, StatusBadge, errMsg, useToast } from "../../components/ui";
+import { useConfig } from "../../components/brand";
+import { Countdown } from "../../components/pricing";
+import { type Promo, type PublicPlan, periodUnit, useCountdown } from "../../lib/pricing";
+import { api, patch, post } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import { dateTime, relative, yuan } from "../../lib/format";
+import { ANN_LEVEL, NODE_STATUS } from "../../lib/labels";
+import type { Announcement } from "../../lib/types";
+
+/* ------------------------------------------------------------------ Plans */
+type AdminPlan = Omit<PublicPlan, "quote" | "compare"> & { is_active: boolean; sort_order: number; active_subscriptions: number };
+const emptyPlan = { code: "", name: "", tagline: "", period_months: "1", price: "", intro: "", features: "", is_active: true, is_featured: false, sort_order: "0" };
+const toCents = (v: string) => Math.round(Number(v) * 100);
+
+export function Plans() {
+  const { can } = useAuth();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["admin-plans"], queryFn: () => api<{ items: AdminPlan[] }>("/api/admin/plans") });
+  const [edit, setEdit] = useState<AdminPlan | null | "new">(null);
+  const [f, setF] = useState(emptyPlan);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const open = (p: AdminPlan | "new") => {
+    setErr("");
+    setF(p === "new" ? emptyPlan : { code: p.code, name: p.name, tagline: p.tagline ?? "", period_months: String(p.period_months), price: (p.price_cents / 100).toString(), intro: p.intro_price_cents != null ? (p.intro_price_cents / 100).toString() : "", features: p.features.join("\n"), is_active: p.is_active, is_featured: p.is_featured, sort_order: String(p.sort_order) });
+    setEdit(p);
+  };
+  const save = async () => {
+    const price_cents = toCents(f.price);
+    if (!price_cents || price_cents <= 0) { setErr("请输入有效价格"); return; }
+    const intro_price_cents = f.intro.trim() ? toCents(f.intro) : null;
+    if (intro_price_cents !== null && (!intro_price_cents || intro_price_cents >= price_cents)) { setErr("首期优惠价需大于 0 且低于常规价格；留空表示不设首期优惠"); return; }
+    const body = { name: f.name, tagline: f.tagline || null, price_cents, intro_price_cents, features: f.features.split("\n").map((s) => s.trim()).filter(Boolean), is_active: f.is_active, is_featured: f.is_featured, sort_order: Number(f.sort_order) || 0 };
+    setBusy(true); setErr("");
+    try {
+      if (edit === "new") await post("/api/admin/plans", { ...body, code: f.code, period_months: Number(f.period_months) });
+      else if (edit) await patch(`/api/admin/plans/${edit.id}`, body);
+      toast("套餐已保存"); setEdit(null); q.refetch();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <PageHead title="套餐与定价" desc="修改价格只影响新订单；已创建的订单按下单时锁定的价格结算。官网与客户中心会实时读取这里的配置。"
+        actions={can("plans.manage") && <Button variant="primary" onClick={() => open("new")}>新建套餐</Button>} />
+      <LaunchPromotion plans={q.data?.items ?? []} />
+      <h3 style={{ fontSize: 16, margin: "28px 0 14px" }}>套餐</h3>
+      {q.isLoading && <div className="card"><LoadingBlock /></div>}
+      {q.isError && <div className="card"><ErrorState error={q.error} /></div>}
+      <div className="grid c2">
+        {q.data?.items.map((p) => (
+          <div key={p.id} className="card pad stack" style={{ ["--gap" as any]: "12px", opacity: p.is_active ? 1 : 0.65 }}>
+            <div className="row between">
+              <div className="row" style={{ ["--gap" as any]: "8px" }}><strong style={{ fontSize: 17 }}>{p.name}</strong><span className="mono tiny muted">{p.code}</span></div>
+              <div className="row" style={{ ["--gap" as any]: "6px" }}>{p.is_featured && <span className="badge accent">推荐</span>}<span className={`badge ${p.is_active ? "green" : ""}`}>{p.is_active ? "在售" : "已下架"}</span></div>
+            </div>
+            <div className="serif num" style={{ fontSize: 30 }}>{yuan(p.price_cents)}<span className="small muted" style={{ fontFamily: "var(--font-sans)" }}> / {periodUnit(p.period_months)}（常规 / 续费价）</span></div>
+            {p.intro_price_cents != null
+              ? <div className="small"><span className="badge">新用户首{periodUnit(p.period_months)}</span> <span className="num">{yuan(p.intro_price_cents)}</span><span className="muted">，之后每{periodUnit(p.period_months)} {yuan(p.price_cents)}</span></div>
+              : <div className="small muted">无首期优惠</div>}
+            <div className="small muted">折合 {yuan(p.monthly_equivalent_cents, { decimals: true })}/月 · {p.active_subscriptions} 个生效订阅</div>
+            <ul className="small subtle" style={{ margin: 0, paddingLeft: 18 }}>{p.features.map((x) => <li key={x}>{x}</li>)}</ul>
+            {can("plans.manage") && <div><Button size="sm" onClick={() => open(p)}>编辑</Button></div>}
+          </div>
+        ))}
+      </div>
+      <Modal wide open={edit !== null} onClose={() => setEdit(null)} title={edit === "new" ? "新建套餐" : "编辑套餐"}
+        footer={<><Button variant="ghost" onClick={() => setEdit(null)}>取消</Button><Button variant="primary" loading={busy} onClick={save}>保存</Button></>}>
+        <div className="stack">
+          <div className="grid c2">
+            <Field label="代码" hint="小写字母、数字、- 或 _，创建后不可修改"><input className="input" value={f.code} disabled={edit !== "new"} onChange={(e) => setF({ ...f, code: e.target.value })} /></Field>
+            <Field label="名称"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={60} /></Field>
+            <Field label="周期（月）" hint="创建后不可修改"><input className="input" type="number" min={1} max={36} value={f.period_months} disabled={edit !== "new"} onChange={(e) => setF({ ...f, period_months: e.target.value })} /></Field>
+            <Field label="常规价格（元）" hint="每次续费及老用户购买的价格"><input className="input" type="number" min={0.01} step={0.01} value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
+            <Field label="新用户首期价（元，可选）" hint="仅首次付款的新用户第一个周期适用；留空表示不设"><input className="input" type="number" min={0.01} step={0.01} value={f.intro} onChange={(e) => setF({ ...f, intro: e.target.value })} /></Field>
+          </div>
+          <Field label="副标题"><input className="input" value={f.tagline} onChange={(e) => setF({ ...f, tagline: e.target.value })} maxLength={160} /></Field>
+          <Field label="权益说明" hint="每行一条，最多 12 条。请只写能兑现的内容。"><textarea className="textarea" value={f.features} onChange={(e) => setF({ ...f, features: e.target.value })} /></Field>
+          <div className="row wrap" style={{ ["--gap" as any]: "20px" }}>
+            <label className="check"><input type="checkbox" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} />在售</label>
+            <label className="check"><input type="checkbox" checked={f.is_featured} onChange={(e) => setF({ ...f, is_featured: e.target.checked })} />标记为推荐</label>
+            <label className="row small">排序 <input className="input sm" style={{ width: 80 }} type="number" value={f.sort_order} onChange={(e) => setF({ ...f, sort_order: e.target.value })} /></label>
+          </div>
+          {err && <Callout tone="danger">{err}</Callout>}
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ Launch promotion */
+type PromoSettings = { launch_at: string | null; launch_promo_enabled: boolean; launch_promo_plan_code: string;
+  launch_promo_price_cents: number; launch_promo_minutes: number; launch_promo_hold_minutes: number };
+type PromoResp = { settings: PromoSettings; state: Promo; server_time: string; plan: AdminPlan | null;
+  paid_orders_by_price_type: { launch_promo: number; intro: number; regular: number } };
+
+const PROMO_STATUS: Record<string, [string, string]> = {
+  not_scheduled: ["未安排上线", ""], scheduled: ["已安排", "amber"], active: ["优惠进行中", "accent"],
+  ended: ["优惠已结束", "green"], disabled: ["已停用", ""],
+};
+
+/** Beijing wall-clock value for <input type="datetime-local"> ⇄ ISO instant. */
+const toLocalInput = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 8 * 3600e3).toISOString().slice(0, 16) : "");
+const fromLocalInput = (v: string) => new Date(`${v}:00+08:00`).toISOString();
+
+function LaunchPromotion({ plans }: { plans: AdminPlan[] }) {
+  const { can } = useAuth();
+  const toast = useToast();
+  const cfg = useConfig();
+  const manage = can("plans.manage");
+  const q = useQuery({ queryKey: ["admin-promotion"], queryFn: () => api<PromoResp>("/api/admin/promotion"), refetchInterval: 30_000 });
+  const st = q.data?.state;
+  const target = st?.status === "active" ? st.ends_at : st?.status === "scheduled" ? st.starts_at : null;
+  const left = useCountdown(target, q.data?.server_time, () => q.refetch());
+  const [launchOpen, setLaunchOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [f, setF] = useState({ at: "", price: "", minutes: "", hold: "", plan: "", enabled: true });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  if (q.isLoading) return <div className="card"><LoadingBlock rows={3} /></div>;
+  if (q.isError || !q.data || !st) return <div className="card"><ErrorState error={q.error} onRetry={() => q.refetch()} /></div>;
+  const s = q.data.settings;
+  const plan = q.data.plan;
+  const [label, tone] = PROMO_STATUS[st.status] ?? [st.status, ""];
+  const launched = st.status === "active" || st.status === "ended";
+
+  const openEdit = () => {
+    setErr("");
+    setF({ at: toLocalInput(s.launch_at), price: String(s.launch_promo_price_cents / 100), minutes: String(s.launch_promo_minutes),
+      hold: String(s.launch_promo_hold_minutes), plan: s.launch_promo_plan_code, enabled: s.launch_promo_enabled });
+    setEditOpen(true);
+  };
+  const save = async () => {
+    setBusy(true); setErr("");
+    try {
+      await patch("/api/admin/promotion", {
+        launch_at: f.at ? fromLocalInput(f.at) : null, launch_promo_price_cents: toCents(f.price),
+        launch_promo_minutes: Number(f.minutes), launch_promo_hold_minutes: Number(f.hold),
+        launch_promo_plan_code: f.plan, launch_promo_enabled: f.enabled,
+      });
+      toast("上线优惠已保存"); setEditOpen(false); q.refetch();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h3>正式上线与限时优惠</h3>
+        <span className={`badge ${tone}`}>{label}</span>
+      </div>
+      <div className="card-body stack" style={{ ["--gap" as any]: "16px" }}>
+        {st.status === "active" && <Countdown seconds={left} label="距离优惠结束" />}
+        {st.status === "scheduled" && <Countdown seconds={left} label="距离正式上线" />}
+        <dl className="kv" style={{ gridTemplateColumns: "112px minmax(0,1fr)" }}>
+          <dt>上线时间</dt><dd>{s.launch_at ? dateTime(s.launch_at) : "尚未设置（不会自动开始）"}</dd>
+          <dt>优惠窗口</dt><dd>上线后 {s.launch_promo_minutes} 分钟{st.ends_at && `，至 ${dateTime(st.ends_at)}`}</dd>
+          <dt>适用</dt><dd>{plan ? `${plan.name}（${plan.code}）` : s.launch_promo_plan_code} · 仅新用户首个周期</dd>
+          <dt>价格</dt><dd>
+            <strong className="num">{yuan(s.launch_promo_price_cents)}</strong>
+            {plan && <span className="muted"> · 原首期价 {plan.intro_price_cents != null ? yuan(plan.intro_price_cents) : "—"} · 常规 {yuan(plan.price_cents)}</span>}
+          </dd>
+          <dt>支付时限</dt><dd>优惠订单 {s.launch_promo_hold_minutes} 分钟内需完成支付</dd>
+          <dt>已付款订单</dt><dd className="num">上线价 {q.data.paid_orders_by_price_type.launch_promo} · 首期价 {q.data.paid_orders_by_price_type.intro} · 常规价 {q.data.paid_orders_by_price_type.regular}<span className="tiny muted">（不含演示数据）</span></dd>
+        </dl>
+        {cfg.data && cfg.data.environment !== "production" && !launched && (
+          <Callout>当前为 {cfg.data.environment} 环境。上线时间不会自动设置，开发、预览和测试环境不会自行开始倒计时。</Callout>
+        )}
+        {manage && (
+          <div className="row wrap">
+            {!launched && <Button variant="primary" onClick={() => setLaunchOpen(true)} disabled={!s.launch_promo_enabled}>立即正式上线</Button>}
+            <Button onClick={openEdit}>{launched ? "查看 / 编辑设置" : "安排上线时间与优惠"}</Button>
+            {s.launch_at && <Button variant="ghost" onClick={() => setClearOpen(true)}>清除上线时间</Button>}
+          </div>
+        )}
+      </div>
+
+      <ConfirmDialog open={launchOpen} onClose={() => setLaunchOpen(false)} title="确认正式上线？" confirmText="正式上线"
+        body={`上线时间将记为现在，所有新用户可在接下来 ${s.launch_promo_minutes} 分钟内以 ${yuan(s.launch_promo_price_cents)} 购买首月。上线优惠只能开始一次，此操作会记录在审计日志中。`}
+        onConfirm={async () => { await post("/api/admin/promotion/launch"); toast("已正式上线，限时优惠开始"); q.refetch(); }} />
+      <ConfirmDialog open={clearOpen} onClose={() => setClearOpen(false)} danger confirmText="清除"
+        title="清除上线时间？"
+        body={launched ? "优惠已经开始过。清除后可以重新安排上线时间，这会让优惠再次开放，请确认这是你的本意（会记录在审计日志中）。" : "清除后优惠不会开始，直到重新设置上线时间。"}
+        onConfirm={async () => { await patch("/api/admin/promotion", { launch_at: null }); toast("已清除上线时间"); q.refetch(); }} />
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="上线时间与限时优惠"
+        footer={<><Button variant="ghost" onClick={() => setEditOpen(false)}>取消</Button><Button variant="primary" loading={busy} onClick={save}>保存</Button></>}>
+        <div className="stack">
+          <Field label="正式上线时间（北京时间）" hint="留空表示尚未安排。优惠窗口从这一刻开始计算，对所有用户统一。">
+            <input className="input" type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} />
+          </Field>
+          <div className="grid c2">
+            <Field label="优惠价（元）" hint="需低于该套餐的首期价"><input className="input" type="number" min={0.01} step={0.01} value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
+            <Field label="适用套餐">
+              <select className="select" value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })}>
+                {plans.map((p) => <option key={p.code} value={p.code}>{p.name}（{p.code}）</option>)}
+              </select>
+            </Field>
+            <Field label="优惠时长（分钟）"><input className="input" type="number" min={5} max={10080} value={f.minutes} onChange={(e) => setF({ ...f, minutes: e.target.value })} /></Field>
+            <Field label="优惠订单支付时限（分钟）"><input className="input" type="number" min={5} max={120} value={f.hold} onChange={(e) => setF({ ...f, hold: e.target.value })} /></Field>
+          </div>
+          <label className="check"><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} />启用上线优惠</label>
+          {err && <Callout tone="danger">{err}</Callout>}
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Nodes */
+type AdminNode = { id: number; code: string; name: string; region: string; status: string; simulated: boolean; last_checked_at: string | null;
+  latency_ms: number | null; public_note: string | null; uptime_7d: number | null; host: string | null; port: number | null; check_method: string;
+  simulated_state: string; maintenance: boolean; capacity: number; accepting_new: boolean; load: number };
+
+export function Nodes() {
+  const { can } = useAuth();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["admin-nodes"], queryFn: () => api<{ items: AdminNode[] }>("/api/admin/nodes"), refetchInterval: 60_000 });
+  const [edit, setEdit] = useState<AdminNode | "new" | null>(null);
+  const [f, setF] = useState<any>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [checks, setChecks] = useState<{ node: AdminNode; items: any[] } | null>(null);
+  const manage = can("nodes.manage");
+
+  const open = (n: AdminNode | "new") => {
+    setErr("");
+    setF(n === "new" ? { code: "", name: "", region: "", host: "", port: "", check_method: "simulated", capacity: "200", public_note: "" }
+      : { name: n.name, region: n.region, host: n.host ?? "", port: n.port ?? "", check_method: n.check_method, capacity: String(n.capacity), public_note: n.public_note ?? "" });
+    setEdit(n);
+  };
+  const save = async () => {
+    const body: any = { name: f.name, region: f.region, host: f.host || null, port: f.port ? Number(f.port) : null, check_method: f.check_method, capacity: Number(f.capacity), public_note: f.public_note || null };
+    if (body.check_method === "tcp" && (!body.host || !body.port)) { setErr("TCP 检测需要填写主机与端口"); return; }
+    setBusy(true); setErr("");
+    try {
+      if (edit === "new") await post("/api/admin/nodes", { ...body, code: f.code });
+      else if (edit) await patch(`/api/admin/nodes/${edit.id}`, body);
+      toast("节点已保存"); setEdit(null); q.refetch();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  const quick = async (n: AdminNode, body: object, ok: string) => {
+    try { await patch(`/api/admin/nodes/${n.id}`, body); toast(ok); q.refetch(); } catch (e) { toast(errMsg(e), "error"); }
+  };
+  const check = async (n: AdminNode) => {
+    try { const r = await post<{ check: { ok: boolean; latency_ms: number | null; error: string | null } }>(`/api/admin/nodes/${n.id}/check`); toast(r.check.ok ? `检测通过${r.check.latency_ms !== null ? ` · ${r.check.latency_ms} ms` : ""}` : `检测失败：${r.check.error ?? "不可用"}`, r.check.ok ? "ok" : "error"); q.refetch(); }
+    catch (e) { toast(errMsg(e), "error"); }
+  };
+  const history = async (n: AdminNode) => {
+    const r = await api<{ items: any[] }>(`/api/admin/nodes/${n.id}/checks`);
+    setChecks({ node: n, items: r.items });
+  };
+
+  return (
+    <>
+      <PageHead title="节点与健康" desc="节点每 5 分钟自动检测一次。TCP 节点为真实连通性检测；模拟节点的状态由你设定，用于演练故障流程。"
+        actions={manage && <Button variant="primary" onClick={() => open("new")}>新增节点</Button>} />
+      {q.isLoading && <div className="card"><LoadingBlock /></div>}
+      {q.isError && <div className="card"><ErrorState error={q.error} /></div>}
+      {q.data && (q.data.items.length === 0 ? <div className="card"><Empty title="还没有节点" icon={<IServer size={20} />}>新增节点后，新订阅会自动分配到负载较低的节点。</Empty></div> : (
+        <div className="card">
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>节点</th><th>状态</th><th>检测</th><th>负载</th><th>7 日可用率</th><th>最近检测</th>{manage && <th className="right">操作</th>}</tr></thead>
+              <tbody>
+                {q.data.items.map((n) => (
+                  <tr key={n.id}>
+                    <td><div className="row nowrap" style={{ ["--gap" as any]: "8px" }}><strong>{n.name}</strong>{n.simulated && <SimTag />}</div><div className="tiny muted">{n.region} · <span className="mono">{n.code}</span>{!n.accepting_new && " · 暂停分配"}</div></td>
+                    <td><StatusBadge map={NODE_STATUS} value={n.status} /></td>
+                    <td className="small">{n.check_method === "tcp" ? <>TCP<div className="tiny muted mono">{n.host}:{n.port}</div></> : <>模拟<div className="tiny muted">设定：{NODE_STATUS[n.simulated_state]?.[0]}</div></>}</td>
+                    <td style={{ minWidth: 110 }}><div className="small num">{n.load} / {n.capacity}</div><div className={`progress ${n.load / n.capacity > 0.85 ? "red" : n.load / n.capacity > 0.6 ? "amber" : "green"}`} style={{ marginTop: 4 }}><span style={{ width: `${Math.min(100, (n.load / n.capacity) * 100)}%` }} /></div></td>
+                    <td className="num small">{n.uptime_7d !== null ? `${n.uptime_7d}%` : "—"}</td>
+                    <td className="small muted nowrap">{n.last_checked_at ? relative(n.last_checked_at) : "—"}{n.latency_ms !== null && <div className="tiny">{n.latency_ms} ms</div>}</td>
+                    {manage && (
+                      <td className="right">
+                        <div className="row" style={{ justifyContent: "flex-end", ["--gap" as any]: "4px", flexWrap: "wrap" }}>
+                          <Button size="sm" variant="ghost" onClick={() => check(n)}>检测</Button>
+                          <Button size="sm" variant="ghost" onClick={() => history(n)}>记录</Button>
+                          <Button size="sm" variant="ghost" onClick={() => quick(n, { maintenance: !n.maintenance }, n.maintenance ? "已结束维护" : "已进入维护")}>{n.maintenance ? "结束维护" : "维护"}</Button>
+                          <Button size="sm" variant="ghost" onClick={() => open(n)}>编辑</Button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+      <Modal wide open={edit !== null} onClose={() => setEdit(null)} title={edit === "new" ? "新增节点" : "编辑节点"}
+        footer={<><Button variant="ghost" onClick={() => setEdit(null)}>取消</Button><Button variant="primary" loading={busy} onClick={save}>保存</Button></>}>
+        <div className="stack">
+          <div className="grid c2">
+            {edit === "new" && <Field label="代码" hint="例如 hk-02"><input className="input" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} /></Field>}
+            <Field label="名称"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+            <Field label="地区"><input className="input" value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })} /></Field>
+            <Field label="容量"><input className="input" type="number" min={1} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></Field>
+            <Field label="检测方式">
+              <select className="select" value={f.check_method} onChange={(e) => setF({ ...f, check_method: e.target.value })}><option value="simulated">模拟</option><option value="tcp">TCP 连通性检测</option></select>
+            </Field>
+            {f.check_method === "tcp" && <>
+              <Field label="主机"><input className="input" value={f.host} onChange={(e) => setF({ ...f, host: e.target.value })} /></Field>
+              <Field label="端口"><input className="input" type="number" value={f.port} onChange={(e) => setF({ ...f, port: e.target.value })} /></Field>
+            </>}
+          </div>
+          <Field label="公开备注（显示在状态页）"><input className="input" value={f.public_note} onChange={(e) => setF({ ...f, public_note: e.target.value })} maxLength={200} /></Field>
+          {edit && edit !== "new" && (
+            <div className="stack" style={{ ["--gap" as any]: "10px" }}>
+              <hr className="divider" />
+              {edit.check_method === "simulated" && (
+                <Field label="模拟状态" hint="用于演练：切换后立即生效并写入检测记录">
+                  <div className="segmented">
+                    {(["online", "degraded", "offline"] as const).map((s) => <button key={s} type="button" aria-pressed={edit.simulated_state === s} onClick={async () => { await quick(edit, { simulated_state: s }, "模拟状态已更新"); setEdit({ ...edit, simulated_state: s }); }}>{NODE_STATUS[s][0]}</button>)}
+                  </div>
+                </Field>
+              )}
+              <label className="check"><input type="checkbox" checked={edit.accepting_new} onChange={async (e) => { await quick(edit, { accepting_new: e.target.checked }, "已更新"); setEdit({ ...edit, accepting_new: e.target.checked }); }} />允许分配新订阅</label>
+            </div>
+          )}
+          {err && <Callout tone="danger">{err}</Callout>}
+        </div>
+      </Modal>
+      <Modal wide open={!!checks} onClose={() => setChecks(null)} title={`${checks?.node.name ?? ""} · 检测记录`}>
+        <div className="table-wrap" style={{ maxHeight: 420, overflow: "auto" }}>
+          <table className="table"><thead><tr><th>时间</th><th>结果</th><th>延迟</th><th>说明</th></tr></thead><tbody>
+            {checks?.items.map((c) => <tr key={c.id}><td className="small nowrap">{dateTime(c.created_at)}</td><td><StatusBadge map={NODE_STATUS} value={c.status} /></td><td className="small num">{c.latency_ms !== null ? `${c.latency_ms} ms` : "—"}</td><td className="small muted">{c.error ?? (c.method === "simulated" ? "模拟检测" : "")}</td></tr>)}
+          </tbody></table>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ Announcements */
+export function Announcements() {
+  const { can } = useAuth();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["admin-anns"], queryFn: () => api<{ items: Announcement[] }>("/api/admin/announcements") });
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ title: "", body: "", level: "info", is_published: true, show_on_status_page: true, notify_customers: false });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const manage = can("announcements.manage");
+  const create = async () => {
+    setBusy(true); setErr("");
+    try { const r = await post<{ notified: number }>("/api/admin/announcements", f); toast(r.notified ? `已发布，并通知 ${r.notified} 位客户` : "已保存"); setOpen(false); q.refetch(); }
+    catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  const update = async (a: Announcement, body: object, ok: string) => {
+    try { const r = await patch<{ notified: number }>(`/api/admin/announcements/${a.id}`, body); toast(r.notified ? `${ok}，已通知 ${r.notified} 位客户` : ok); q.refetch(); }
+    catch (e) { toast(errMsg(e), "error"); }
+  };
+  return (
+    <>
+      <PageHead title="公告" desc="发布维护与故障公告。可同步到状态页，并通知所有有效订阅客户（维护与故障类同时发送邮件）。"
+        actions={manage && <Button variant="primary" onClick={() => { setF({ title: "", body: "", level: "info", is_published: true, show_on_status_page: true, notify_customers: false }); setErr(""); setOpen(true); }}>发布公告</Button>} />
+      <div className="card">
+        {q.isLoading && <LoadingBlock />}
+        {q.isError && <ErrorState error={q.error} />}
+        {q.data && (q.data.items.length === 0 ? <Empty title="暂无公告" icon={<IMegaphone size={20} />} /> : q.data.items.map((a, i) => (
+          <div key={a.id} style={{ padding: "18px 22px", borderTop: i ? "1px solid var(--line)" : 0 }}>
+            <div className="row between wrap">
+              <div className="row wrap" style={{ ["--gap" as any]: "8px" }}>
+                <StatusBadge map={ANN_LEVEL} value={a.level} />
+                <strong>{a.title}</strong>
+                {!a.is_published && <span className="badge outline">草稿</span>}
+                {a.resolved_at && <span className="badge green">已恢复</span>}
+                {a.notified_at && <span className="badge">已通知客户</span>}
+              </div>
+              <span className="tiny muted">{dateTime(a.created_at)}</span>
+            </div>
+            <p className="small subtle" style={{ marginTop: 8, whiteSpace: "pre-wrap" }}>{a.body}</p>
+            {manage && (
+              <div className="row wrap" style={{ marginTop: 10, ["--gap" as any]: "6px" }}>
+                <Button size="sm" variant="ghost" onClick={() => update(a, { is_published: !a.is_published }, a.is_published ? "已撤回" : "已发布")}>{a.is_published ? "撤回" : "发布"}</Button>
+                {a.level !== "info" && !a.resolved_at && <Button size="sm" variant="ghost" onClick={() => update(a, { resolved: true }, "已标记为恢复")}>标记已恢复</Button>}
+                {a.is_published && !a.notified_at && <Button size="sm" variant="ghost" onClick={() => update(a, { notify_customers: true }, "已发送通知")}>通知客户</Button>}
+              </div>
+            )}
+          </div>
+        )))}
+      </div>
+      <Modal wide open={open} onClose={() => setOpen(false)} title="发布公告"
+        footer={<><Button variant="ghost" onClick={() => setOpen(false)}>取消</Button><Button variant="primary" loading={busy} disabled={f.title.trim().length < 2 || f.body.trim().length < 2} onClick={create}>{f.is_published ? "发布" : "保存草稿"}</Button></>}>
+        <div className="stack">
+          <Field label="类型">
+            <div className="segmented">{Object.entries(ANN_LEVEL).map(([k, [l]]) => <button key={k} type="button" aria-pressed={f.level === k} onClick={() => setF({ ...f, level: k })}>{l}</button>)}</div>
+          </Field>
+          <Field label="标题"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={120} /></Field>
+          <Field label="内容"><textarea className="textarea" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} maxLength={5000} /></Field>
+          <div className="row wrap" style={{ ["--gap" as any]: "18px" }}>
+            <label className="check"><input type="checkbox" checked={f.is_published} onChange={(e) => setF({ ...f, is_published: e.target.checked })} />立即发布</label>
+            <label className="check"><input type="checkbox" checked={f.show_on_status_page} onChange={(e) => setF({ ...f, show_on_status_page: e.target.checked })} />显示在状态页</label>
+            <label className="check"><input type="checkbox" checked={f.notify_customers} disabled={!f.is_published} onChange={(e) => setF({ ...f, notify_customers: e.target.checked })} />通知所有有效订阅客户</label>
+          </div>
+          {err && <Callout tone="danger">{err}</Callout>}
+        </div>
+      </Modal>
+    </>
+  );
+}
