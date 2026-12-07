@@ -185,6 +185,19 @@ docker compose exec api python -m app.cli create-admin --email you@company.com -
 
 > Docker 镜像与 Compose 文件已编写，但开发机未安装 Docker，**尚未实际构建运行**；首次部署时请留意构建日志。
 
+### 正式环境（claubridge.online）
+
+在服务器上：`docker compose up -d --build`（`web` 只监听 `127.0.0.1:8080`），然后由宿主机 nginx 终止 HTTPS：
+
+```bash
+sudo deploy/setup-host-nginx.sh 证书到期通知邮箱
+```
+
+- 配置 `claubridge.online` 的 HTTPS、`www` 与 HTTP 跳转到主域名、拒绝以 IP 或其他域名访问；证书由 Let's Encrypt 签发，`certbot.timer` 自动续期并重载 nginx。
+- 上线前默认启用访问密码（并禁止搜索引擎收录）：`sudo scripts/site-access.sh restricted|public|status`；访问密码只保存在服务器 `/etc/nginx/claubridge-gate-credentials.txt`（600）。正式上线时执行 `public`。
+- 邮件：`scripts/configure-email.sh`（默认 Zoho：smtppro.zoho.com:465，support@claubridge.online），隐藏输入应用专用密码，先测试登录并发送测试邮件，成功后才写入 `.env` 并重建 API 容器。
+- 生产 `.env` 需设置 `PC_PUBLIC_BASE_URL=https://claubridge.online`、`PC_CORS_ORIGINS=["https://claubridge.online"]`、`PC_COOKIE_SECURE=true`。
+
 ## 备份与恢复
 
 ```bash
