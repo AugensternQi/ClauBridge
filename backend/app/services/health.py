@@ -42,7 +42,7 @@ def check_node(db: Session, node: Node) -> NodeCheck:
 
 
 def check_all(db: Session) -> int:
-    nodes = db.scalars(select(Node)).all()
+    nodes = db.scalars(select(Node).where(Node.retired_at.is_(None))).all()  # retired nodes are not checked
     for n in nodes:
         check_node(db, n)
     # keep 30 days of history

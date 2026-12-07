@@ -4,7 +4,7 @@ import { Button, Callout, ConfirmDialog, Empty, ErrorState, Field, LoadingBlock,
 import { Countdown } from "../../components/pricing";
 import { api, del, patch, post } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { dateTime, yuan, yuanToCents } from "../../lib/format";
+import { dateTime, fromLocalInput, toLocalInput, yuan, yuanToCents } from "../../lib/format";
 import { periodUnit, useCountdown } from "../../lib/pricing";
 import { type AdminPlan, LaunchPromotion } from "./Catalog";
 
@@ -13,17 +13,14 @@ type CampaignItem = { plan_id: number; plan_code: string; plan_name: string; pla
 type AdminCampaign = {
   id: number; name: string; description: string | null; enabled: boolean; starts_at: string | null; ends_at: string | null;
   show_countdown: boolean; include_renewals: boolean; new_customers_only: boolean; hold_minutes: number;
-  status: "disabled" | "scheduled" | "active" | "ended"; items: CampaignItem[];
+  status: "disabled" | "scheduled" | "active" | "ended" | "archived"; items: CampaignItem[]; archived_at: string | null; can_delete: boolean;
   orders: { total: number; paid: number }; created_at: string; updated_at: string;
 };
 
 const STATUS: Record<AdminCampaign["status"], [string, string]> = {
-  disabled: ["已关闭", ""], scheduled: ["未开始", "amber"], active: ["进行中", "accent"], ended: ["已结束", "green"],
+  disabled: ["已关闭", ""], scheduled: ["未开始", "amber"], active: ["进行中", "accent"], ended: ["已结束", "green"], archived: ["已归档", "outline"],
 };
 
-/** Beijing wall-clock value for <input type="datetime-local"> ⇄ ISO instant. */
-const toLocalInput = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 8 * 3600e3).toISOString().slice(0, 16) : "");
-const fromLocalInput = (v: string) => (v ? new Date(`${v}:00+08:00`).toISOString() : null);
 
 type Row = { plan_id: string; price: string };
 const emptyForm = { name: "", description: "", enabled: false, starts: "", ends: "", show_countdown: false,
@@ -52,6 +49,12 @@ function Campaigns({ plans }: { plans: AdminPlan[] }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [removing, setRemoving] = useState<AdminCampaign | null>(null);
+  const [archiving, setArchiving] = useState<AdminCampaign | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const act = async (c: AdminCampaign, path: "duplicate" | "restore", ok: string) => {
+    try { await post(`/api/admin/campaigns/${c.id}/${path}`); toast(ok); q.refetch(); } catch (e) { toast(errMsg(e), "error"); }
+  };
+  const archivedCount = q.data?.items.filter((c) => c.archived_at).length ?? 0;
 
   const open = (c: AdminCampaign | "new") => {
     setErr("");
@@ -104,8 +107,11 @@ function Campaigns({ plans }: { plans: AdminPlan[] }) {
       {q.data && q.data.items.length === 0 && <Empty title="还没有促销活动">新建活动后可为一个或多个产品设置活动价，并控制开始、结束时间与倒计时。</Empty>}
       {q.data && q.data.items.length > 0 && (
         <div className="stack" style={{ padding: 18, ["--gap" as any]: "14px" }}>
-          {q.data.items.map((c) => <CampaignCard key={c.id} c={c} serverTime={q.data!.server_time} manage={manage}
-            onEdit={() => open(c)} onToggle={() => toggle(c)} onDelete={() => setRemoving(c)} onTick={() => q.refetch()} />)}
+          {q.data.items.filter((c) => showArchived || !c.archived_at).map((c) => <CampaignCard key={c.id} c={c} serverTime={q.data!.server_time} manage={manage}
+            onEdit={() => open(c)} onToggle={() => toggle(c)} onDelete={() => setRemoving(c)} onTick={() => q.refetch()}
+            onDuplicate={() => act(c, "duplicate", "已复制为新的活动（默认关闭）")} onArchive={() => setArchiving(c)}
+            onRestore={() => act(c, "restore", "活动已恢复（保持关闭）")} />)}
+          {archivedCount > 0 && <label className="check small"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />显示已归档活动（{archivedCount} 个）</label>}
         </div>
       )}
 
@@ -152,20 +158,24 @@ function Campaigns({ plans }: { plans: AdminPlan[] }) {
         </div>
       </Modal>
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} danger title="删除活动？" confirmText="删除"
-        body={removing && `将删除「${removing.name}」。未被订单使用过的活动才能删除；删除会记录在审计日志中。`}
+        body={removing && `将永久删除「${removing.name}」，此操作不可撤销。只有未被订单使用过的活动可以删除；已使用的活动请改为归档。删除会记录在审计日志中。`}
         onConfirm={async () => { await del(`/api/admin/campaigns/${removing!.id}`); toast("活动已删除"); q.refetch(); }} />
+      <ConfirmDialog open={!!archiving} onClose={() => setArchiving(null)} title="归档活动？" confirmText="归档"
+        body={archiving && `「${archiving.name}」将被关闭并移入归档，活动价立即停止对新订单生效。使用过该活动的 ${archiving.orders.total} 笔订单及其价格记录全部保留。归档后可随时恢复。`}
+        onConfirm={async () => { await post(`/api/admin/campaigns/${archiving!.id}/archive`); toast("活动已归档"); q.refetch(); }} />
     </div>
   );
 }
 
-function CampaignCard({ c, serverTime, manage, onEdit, onToggle, onDelete, onTick }: {
+function CampaignCard({ c, serverTime, manage, onEdit, onToggle, onDelete, onTick, onDuplicate, onArchive, onRestore }: {
   c: AdminCampaign; serverTime: string; manage: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onTick: () => void;
+  onDuplicate: () => void; onArchive: () => void; onRestore: () => void;
 }) {
   const target = c.status === "active" ? c.ends_at : c.status === "scheduled" ? c.starts_at : null;
   const left = useCountdown(target, serverTime, onTick);
   const [label, tone] = STATUS[c.status];
   return (
-    <div className="card pad stack" style={{ ["--gap" as any]: "12px", background: "var(--surface-2)" }}>
+    <div className="card pad stack" style={{ ["--gap" as any]: "12px", background: "var(--surface-2)", opacity: c.archived_at ? 0.75 : 1 }}>
       <div className="row between wrap top">
         <div>
           <div className="row" style={{ ["--gap" as any]: "8px" }}><strong style={{ fontSize: 16 }}>{c.name}</strong><span className={`badge ${tone}`}>{label}</span></div>
@@ -191,9 +201,13 @@ function CampaignCard({ c, serverTime, manage, onEdit, onToggle, onDelete, onTic
       </dl>
       {manage && (
         <div className="row wrap">
-          <Button size="sm" variant={c.enabled ? "secondary" : "primary"} onClick={onToggle} disabled={!c.enabled && c.items.length === 0}>{c.enabled ? "关闭活动" : "开启活动"}</Button>
-          <Button size="sm" onClick={onEdit}>编辑</Button>
-          {c.orders.total === 0 && <Button size="sm" variant="ghost" onClick={onDelete}>删除</Button>}
+          {c.archived_at ? <Button size="sm" onClick={onRestore}>恢复</Button> : <>
+            <Button size="sm" variant={c.enabled ? "secondary" : "primary"} onClick={onToggle} disabled={!c.enabled && c.items.length === 0}>{c.enabled ? "关闭活动" : "开启活动"}</Button>
+            <Button size="sm" onClick={onEdit}>编辑</Button>
+          </>}
+          <Button size="sm" variant="ghost" onClick={onDuplicate}>复制</Button>
+          {!c.archived_at && !c.can_delete && <Button size="sm" variant="ghost" onClick={onArchive}>归档</Button>}
+          {c.can_delete && <Button size="sm" variant="danger" onClick={onDelete}>删除</Button>}
         </div>
       )}
     </div>

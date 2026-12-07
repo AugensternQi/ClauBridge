@@ -159,9 +159,11 @@ def notify(db: Session, user: User, kind: str, title: str, body: str, link: str 
            email: bool = False) -> None:
     db.add(Notification(user_id=user.id, kind=kind, title=title, body=body, link=link))
     if email:
+        from app.services.content import render_email  # owner-editable wrapper (content manager)
         url = f"{get_settings().public_base_url}{link}" if link else get_settings().public_base_url
-        text = f"{user.display_name}，你好：\n\n{body}\n\n查看详情：{url}\n\n—— 此邮件由系统自动发送，请勿直接回复。"
-        mailer.send(db, user.email, title, text, template=kind, meta={"user_id": user.id})
+        subject, text = render_email(db, "email.notification",
+                                     {"title": title, "content": body, "name": user.display_name, "link": url}, kind=kind)
+        mailer.send(db, user.email, subject, text, template=kind, meta={"user_id": user.id})
 
 
 def notify_staff(db: Session, permission: str, kind: str, title: str, body: str, link: str | None = None) -> None:

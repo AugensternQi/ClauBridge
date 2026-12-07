@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import auth, portal, public
-from app.api.admin import business, catalog, ops
+from app.api.admin import business, catalog, content, ops
 from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler, validation_error_handler
 
@@ -41,7 +41,7 @@ app = FastAPI(title="ClauBridge API", version="1.0.0", lifespan=lifespan,
 
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-                   allow_headers=["Content-Type", "X-Requested-With", "Idempotency-Key"])
+                   allow_headers=["Content-Type", "X-Requested-With", "Idempotency-Key", "X-Filename"])
 
 
 @app.middleware("http")
@@ -63,7 +63,10 @@ async def csrf_and_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    if path.startswith("/api/"):
+    if path.startswith("/api/public/media/"):
+        # Uploaded images: immutable by id, never interpreted as anything but an image.
+        response.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+    elif path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
 
@@ -78,5 +81,5 @@ async def unhandled(_: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=500, content={"error": {"code": "internal", "message": "服务器开小差了，请稍后重试。如持续出现请联系客服。"}})
 
 
-for r in (public.router, auth.router, portal.router, business.router, catalog.router, ops.router):
+for r in (public.router, auth.router, portal.router, business.router, catalog.router, content.router, ops.router):
     app.include_router(r)

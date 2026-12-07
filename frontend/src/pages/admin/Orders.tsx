@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { IReceipt } from "../../components/icons";
-import { Button, Callout, Empty, ErrorState, Field, LoadingBlock, Modal, PageHead, Pagination, SimTag, StatusBadge, errMsg, useToast } from "../../components/ui";
+import { Button, Callout, ConfirmDialog, Empty, ErrorState, Field, LoadingBlock, Modal, PageHead, Pagination, SimTag, StatusBadge, errMsg, useToast } from "../../components/ui";
 import { api, newIdempotencyKey, post, qs } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { dateTime, relative, yuan, yuanToCents } from "../../lib/format";
@@ -10,10 +10,14 @@ import { PRICE_TYPE } from "../../lib/pricing";
 import { ORDER_KIND, ORDER_STATUS, PAY_METHOD } from "../../lib/labels";
 import type { Order, Paged, Refund } from "../../lib/types";
 import { DemoMark, ExportLink, SearchBox, useUrlFilters } from "./common";
+import { CreateOrderModal } from "./OwnerActions";
 
 export function AdminOrders() {
   const { values: f, page, set } = useUrlFilters({ q: "", status: "", kind: "", awaiting_transfer: "" });
   const nav = useNavigate();
+  const { can } = useAuth();
+  const toast = useToast();
+  const [creating, setCreating] = useState(false);
   const q = useQuery({
     queryKey: ["admin-orders", f, page],
     queryFn: () => api<Paged<Order>>(`/api/admin/orders${qs({ q: f.q, status: f.status, kind: f.kind, awaiting_transfer: f.awaiting_transfer === "1", page })}`),
@@ -21,7 +25,11 @@ export function AdminOrders() {
   });
   return (
     <>
-      <PageHead title="订单与收款" desc="确认对公转账、查看付款记录、办理退款。" actions={<ExportLink kind="orders" includeDemo />} />
+      <PageHead title="订单与收款" desc="代客户下单、确认对公转账、取消未付款订单、查看付款记录、办理退款。" actions={<>
+        {can("orders.manage") && <Button variant="primary" onClick={() => setCreating(true)}>代客下单</Button>}
+        <ExportLink kind="orders" includeDemo />
+      </>} />
+      <CreateOrderModal open={creating} onClose={() => setCreating(false)} onDone={(o) => { toast(`已创建待支付订单 ${o.order_no}`); nav(`/admin/orders/${o.id}`); }} />
       <div className="card">
         <div className="toolbar">
           <SearchBox value={f.q} onChange={(v) => set({ q: v })} placeholder="搜索订单号或邮箱" />
@@ -43,7 +51,7 @@ export function AdminOrders() {
                     <tr key={o.id} className="clickable" onClick={() => nav(`/admin/orders/${o.id}`)}>
                       <td><Link to={`/admin/orders/${o.id}`} className="mono small">{o.order_no}</Link> <DemoMark on={o.is_demo} /></td>
                       <td className="small">{o.user?.display_name}<div className="tiny muted">{o.user?.email}</div></td>
-                      <td className="small nowrap">{ORDER_KIND[o.kind]} · {o.plan_name}</td>
+                      <td className="small nowrap">{ORDER_KIND[o.kind]} · {o.plan_name}{o.created_by_staff && <span className="badge outline" style={{ marginLeft: 6 }}>代客</span>}</td>
                       <td className="right num">{yuan(o.amount_cents)}{o.refunded_cents > 0 && <div className="tiny muted">退 {yuan(o.refunded_cents)}</div>}</td>
                       <td><StatusBadge map={ORDER_STATUS} value={o.status} /></td>
                       <td className="small" style={{ maxWidth: 200 }}>{o.customer_note ?? <span className="muted">—</span>}</td>
@@ -69,6 +77,7 @@ export function AdminOrderDetail() {
   const q = useQuery({ queryKey: ["admin-order", id], queryFn: () => api<{ order: Order }>(`/api/admin/orders/${id}`) });
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [note, setNote] = useState("");
   const [rf, setRf] = useState({ amount: "", reason: "", terminate: false });
   const [busy, setBusy] = useState(false);
@@ -103,9 +112,11 @@ export function AdminOrderDetail() {
         desc={<>客户 <Link className="linkish" to={`/admin/customers/${o.user?.id}`}>{o.user?.display_name}（{o.user?.email}）</Link></>}
         actions={<>
           {can("orders.confirm_payment") && ["pending", "expired", "cancelled"].includes(o.status) && <Button variant="primary" onClick={() => { setNote(o.customer_note ? `核对客户备注：${o.customer_note}` : ""); setErr(""); setConfirmOpen(true); }}>确认收款</Button>}
+          {can("orders.manage") && o.status === "pending" && <Button variant="danger" onClick={() => setCancelOpen(true)}>取消订单</Button>}
           {can("refunds.manage") && ["paid", "partially_refunded"].includes(o.status) && <Button variant="danger" onClick={() => { setRf({ amount: (refundable / 100).toFixed(2), reason: "", terminate: false }); setErr(""); setRefundOpen(true); }}>办理退款</Button>}
         </>} />
       <div className="stack" style={{ ["--gap" as any]: "20px" }}>
+        {o.status === "cancelled" && o.cancel_reason && <Callout tone="warn" title="订单已由员工取消">原因：{o.cancel_reason}（{dateTime(o.cancelled_at)}）</Callout>}
         {o.customer_note && o.status === "pending" && <Callout tone="accent" title="客户已提交付款备注">{o.customer_note}。请核对到账后点击“确认收款”。</Callout>}
         {flagged?.map((p) => <Callout key={p.id} tone="danger" title="支付异常">{p.note}（{p.provider_txn_id}）</Callout>)}
         <div className="grid c2-ledger" style={{ alignItems: "start" }}>
@@ -113,7 +124,9 @@ export function AdminOrderDetail() {
             <dl className="kv">
               <dt>类型</dt><dd>{ORDER_KIND[o.kind]}</dd>
               <dt>方案</dt><dd>{o.plan_name} · {o.period_months} 个月</dd>
-              <dt>计价</dt><dd>{PRICE_TYPE[o.price_type] ?? o.price_type}{o.regular_price_cents != null && o.price_type !== "regular" && <span className="muted">（常规价 {yuan(o.regular_price_cents)}）</span>}</dd>
+              <dt>计价</dt><dd>{PRICE_TYPE[o.price_type] ?? o.price_type}{o.regular_price_cents != null && o.price_type !== "regular" && <span className="muted">（常规价 {yuan(o.regular_price_cents)}）</span>}
+                {o.manual_price_reason && <div className="tiny muted">定价原因：{o.manual_price_reason}</div>}</dd>
+              <dt>来源</dt><dd>{o.created_by_staff ? "员工代客户创建" : "客户自助下单"}</dd>
               <dt>金额</dt><dd className="num">{yuan(o.amount_cents)}{o.refunded_cents > 0 && <span className="muted">（已退 {yuan(o.refunded_cents)}）</span>}</dd>
               <dt>创建</dt><dd>{dateTime(o.created_at)}</dd>
               <dt>支付期限</dt><dd>{dateTime(o.expires_at)}</dd>
@@ -143,6 +156,10 @@ export function AdminOrderDetail() {
           {err && <Callout tone="danger">{err}</Callout>}
         </div>
       </Modal>
+      <ConfirmDialog open={cancelOpen} onClose={() => setCancelOpen(false)} danger title="取消未付款订单？" confirmText="取消订单"
+        body={<>订单 {o.order_no}（{yuan(o.amount_cents)}）将被取消，客户会收到通知。只有待支付订单可以取消；订单与审计记录会完整保留。若客户实际已经付款，请改为「确认收款」。</>}
+        reasonLabel="取消原因（客户可见）" reasonRequired
+        onConfirm={async (reason) => { await post(`/api/admin/orders/${o.id}/cancel`, { reason }); toast("订单已取消"); refresh(); }} />
       <Modal open={refundOpen} onClose={() => setRefundOpen(false)} title="办理退款"
         footer={<><Button variant="ghost" onClick={() => setRefundOpen(false)}>取消</Button><Button variant="danger" className="solid" loading={busy} disabled={rf.reason.trim().length < 2} onClick={doRefund}>确认退款</Button></>}>
         <div className="stack">

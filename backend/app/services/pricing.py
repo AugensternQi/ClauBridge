@@ -86,7 +86,9 @@ def promo_state(cfg: SiteConfig, now: datetime) -> PromoState:
 
 
 def promotion_status(p: Promotion, now: datetime) -> str:
-    """disabled | scheduled | active | ended -- derived from the switch and the optional window."""
+    """archived | disabled | scheduled | active | ended -- derived from the switch and the optional window."""
+    if p.archived_at is not None:
+        return "archived"
     if not p.enabled:
         return "disabled"
     if p.starts_at is not None and now < p.starts_at:
@@ -98,7 +100,7 @@ def promotion_status(p: Promotion, now: datetime) -> str:
 
 def active_promotions(db: Session, now: datetime) -> list[Promotion]:
     return list(db.scalars(select(Promotion).options(selectinload(Promotion.items)).where(
-        Promotion.enabled.is_(True),
+        Promotion.enabled.is_(True), Promotion.archived_at.is_(None),
         or_(Promotion.starts_at.is_(None), Promotion.starts_at <= now),
         or_(Promotion.ends_at.is_(None), Promotion.ends_at > now),
     ).order_by(Promotion.id)).all())

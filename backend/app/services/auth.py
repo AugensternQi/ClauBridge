@@ -42,14 +42,14 @@ def _require_email_service() -> None:
         raise AppError(_EMAIL_DOWN, "email_unavailable", 503)
 
 
-def _issue_code(db: Session, email: str, purpose: str, ip: str | None) -> str:
+def _issue_code(db: Session, email: str, purpose: str, ip: str | None, ttl_minutes: int = CODE_TTL_MINUTES) -> str:
     """New 6-digit code for (email, purpose); any earlier unused code stops working."""
     now = utcnow()
     db.execute(update(EmailCode).where(EmailCode.email == email, EmailCode.purpose == purpose,
                                        EmailCode.consumed_at.is_(None)).values(consumed_at=now))
     code = f"{secrets.randbelow(1_000_000):06d}"
     db.add(EmailCode(email=email, purpose=purpose, code_hash=_code_hash(email, purpose, code), ip=ip,
-                     expires_at=now + timedelta(minutes=CODE_TTL_MINUTES)))
+                     expires_at=now + timedelta(minutes=ttl_minutes)))
     return code
 
 
@@ -68,10 +68,11 @@ def _check_code(db: Session, email: str, purpose: str, code: str) -> EmailCode:
     return row
 
 
-def _send_code_email(db: Session, to: str, subject: str, intro: str, code: str, purpose: str, user_id: int | None) -> None:
-    site = site_settings.load(db).site_name
-    body = (f"你好：\n\n{intro}\n\n验证码：{code}\n\n验证码 {CODE_TTL_MINUTES} 分钟内有效，只能使用一次。"
-            f"请勿将验证码告诉任何人，{site} 的员工不会向你索要验证码。\n如果这不是你本人的操作，请忽略此邮件。\n\n—— {site}")
+def _send_code_email(db: Session, to: str, template_key: str, values: dict, code: str, purpose: str,
+                     user_id: int | None) -> None:
+    """Render the owner-editable code email (content manager) and send it. The stored copy is redacted."""
+    from app.services.content import render_email
+    subject, body = render_email(db, template_key, {"minutes": CODE_TTL_MINUTES, "email": to, **values, "code": code})
     try:
         mailer.send(db, to, subject, body, template=f"{purpose}_code", meta={"user_id": user_id},
                     redacted_body=body.replace(code, "******"), required=True)
@@ -98,8 +99,7 @@ def send_register_code(db: Session, email: str, ip: str | None) -> None:
             raise AppError(_EMAIL_DOWN, "email_unavailable", 503) from e
         return
     code = _issue_code(db, email, "register", ip)
-    _send_code_email(db, email, f"{cfg.site_name} 注册验证码", f"你正在注册 {cfg.site_name}，请在注册页面输入下面的验证码完成邮箱验证。",
-                     code, "register", None)
+    _send_code_email(db, email, "email.code.register", {}, code, "register", None)
 
 
 def register(db: Session, email: str, password: str, display_name: str, account_type: str,
@@ -197,10 +197,30 @@ def request_password_reset(db: Session, email: str, ip: str | None) -> None:
     if not user or user.status != "active":
         return
     code = _issue_code(db, email, "reset", ip)
-    _send_code_email(db, email, "重置登录密码的验证码",
-                     f"{user.display_name}，我们收到了重置登录密码的请求。请在找回密码页面输入下面的验证码并设置新密码。",
-                     code, "reset", user.id)
+    _send_code_email(db, email, "email.code.reset", {"name": user.display_name}, code, "reset", user.id)
     audit.record(db, user, "auth.reset_requested", "user", user.id, None, ip)
+
+
+SETUP_CODE_TTL_HOURS = 24
+
+
+def send_password_setup(db: Session, user: User, actor: User, ip: str | None, new_account: bool) -> None:
+    """Owner-triggered: email the customer a code to set (or reset) their own password. Staff never see or
+    choose the password; the code is single-use, limited to 5 attempts, and any earlier code stops working."""
+    _require_email_service()
+    if user.status != "active" or user.anonymized_at is not None:
+        raise AppError("只有启用中的账号可以设置密码", "account_disabled")
+    code = _issue_code(db, user.email, "reset", ip, ttl_minutes=SETUP_CODE_TTL_HOURS * 60)
+    url = get_settings().public_base_url.rstrip("/") + "/forgot-password"
+    from app.services.content import render_email
+    subject, body = render_email(db, "email.code.setup", {"code": code, "minutes": SETUP_CODE_TTL_HOURS, "name": user.display_name,
+                                                          "email": user.email, "url": url})
+    try:
+        mailer.send(db, user.email, subject, body, template="password_setup_code", meta={"user_id": user.id},
+                    redacted_body=body.replace(code, "******"), required=True)
+    except EmailUnavailable as e:
+        raise AppError(_EMAIL_DOWN, "email_unavailable", 503) from e
+    audit.record(db, actor, "customer.password_setup_sent", "user", user.id, {"new_account": new_account}, ip)
 
 
 def reset_password(db: Session, email: str, code: str, new_password: str, ip: str | None) -> User:

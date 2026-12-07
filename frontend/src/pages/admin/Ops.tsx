@@ -322,11 +322,15 @@ export function SiteSettings() {
   const [days, setDays] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
   useEffect(() => { if (q.data) { setF(q.data.settings); setDays(q.data.settings.reminder_days.join(", ")); } }, [q.data]);
   if (q.isLoading || !f) return <div className="card"><LoadingBlock rows={6} /></div>;
   if (q.isError) return <div className="card"><ErrorState error={q.error} /></div>;
   const rt = q.data!.runtime;
+  const opening = !!f && !!q.data && !q.data.settings.sales_open && f.sales_open;
   const save = async () => {
+    if (f.support_email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.support_email.trim())) { setErr("客服邮箱格式不正确"); return; }
+    if (opening && !confirmOpen) { setConfirmOpen(true); return; }
     setBusy(true); setErr("");
     const reminder_days = days.split(/[,，\s]+/).map(Number).filter((n) => n > 0);
     try {
@@ -338,7 +342,10 @@ export function SiteSettings() {
   const setC = (i: number, k: "label" | "wechat", v: string) => setF({ ...f, support_contacts: f.support_contacts.map((c, j) => j === i ? { ...c, [k]: v } : c) });
   return (
     <>
-      <PageHead title="系统设置" desc="修改即时生效，所有变更记录在审计日志中。" actions={<Button variant="primary" loading={busy} onClick={save}>保存设置</Button>} />
+      <PageHead title="系统设置" desc="修改即时生效，所有变更记录在审计日志中。官网文案、法律文本与邮件模板在「内容管理」中编辑。" actions={<Button variant="primary" loading={busy} onClick={save}>保存设置</Button>} />
+      <ConfirmDialog open={confirmOpen} onClose={() => setConfirmOpen(false)} title="开放购买？" confirmText="确认开放购买" danger
+        body="开放后，客户可以在官网与客户中心对已上架产品下单与续费。请确认价格、产品描述、法律文本与收款流程均已就绪。"
+        onConfirm={async () => { await save(); }} />
       <div className="stack" style={{ ["--gap" as any]: "20px", maxWidth: 860 }}>
         {err && <Callout tone="danger">{err}</Callout>}
         <div className="card">
@@ -362,6 +369,9 @@ export function SiteSettings() {
               <Field label="服务时间"><input className="input" value={f.support_hours} onChange={(e) => setF({ ...f, support_hours: e.target.value })} maxLength={60} /></Field>
             </div>
             <Field label="一句话介绍"><input className="input" value={f.site_tagline} onChange={(e) => setF({ ...f, site_tagline: e.target.value })} maxLength={80} /></Field>
+            <Field label="客服邮箱（可选）" hint="展示在官网联系方式、页脚与法律文本中；留空则不展示。请填写能及时回复的邮箱。">
+              <input className="input" type="email" value={f.support_email} onChange={(e) => setF({ ...f, support_email: e.target.value })} maxLength={120} placeholder="例如 support@example.com" />
+            </Field>
             <div className="label">客服微信</div>
             {f.support_contacts.map((c, i) => (
               <div key={i} className="row wrap">

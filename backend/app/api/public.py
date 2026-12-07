@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
@@ -7,10 +7,12 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import client_ip
 from app.core.ratelimit import limiter
-from app.models import Announcement, Node, Plan, ProductCategory, User
+from app.core.errors import NotFound
+from app.models import Announcement, MediaAsset, Node, Plan, ProductCategory, User
 from app.models.base import utcnow
 from app.providers.payments import mock_provider
-from app.services import billing, health, pricing, site_settings
+from app.services import announcements, billing, health, pricing, site_settings
+from app.services import content as cms
 
 router = APIRouter(prefix="/api", tags=["public"])
 
@@ -19,6 +21,23 @@ router = APIRouter(prefix="/api", tags=["public"])
 def healthcheck(db: Session = Depends(get_db)) -> dict:
     db.execute(text("SELECT 1"))
     return {"ok": True}
+
+
+@router.get("/public/content")
+def public_content(db: Session = Depends(get_db)) -> dict:
+    """Published homepage, footer and legal documents (shipped defaults where nothing is published).
+    Email templates are never exposed here."""
+    return cms.public_bundle(db)
+
+
+@router.get("/public/media/{asset_id}")
+def public_media(asset_id: int, db: Session = Depends(get_db)) -> Response:
+    a = db.get(MediaAsset, asset_id)
+    if not a:
+        raise NotFound("图片不存在")
+    return Response(content=a.data, media_type=a.content_type, headers={
+        "Cache-Control": "public, max-age=31536000, immutable", "Content-Disposition": "inline",
+        "ETag": f'"{a.sha256}"'})
 
 
 @router.get("/public/config")
@@ -81,13 +100,12 @@ def public_plans(db: Session = Depends(get_db)) -> dict:
 @router.get("/public/status")
 def public_status(db: Session = Depends(get_db)) -> dict:
     now = utcnow()
-    nodes = db.scalars(select(Node).order_by(Node.region, Node.id)).all()
+    nodes = db.scalars(select(Node).where(Node.retired_at.is_(None)).order_by(Node.region, Node.id)).all()
     if get_settings().env == "production":
         # Simulated nodes are a development/drill tool; production shows only nodes with real checks.
         nodes = [n for n in nodes if n.check_method != "simulated"]
     anns = db.scalars(select(Announcement).where(
-        Announcement.is_published.is_(True), Announcement.show_on_status_page.is_(True),
-        or_(Announcement.ends_at.is_(None), Announcement.ends_at > now),
+        announcements.visible(now), Announcement.show_on_status_page.is_(True),
     ).order_by(Announcement.created_at.desc()).limit(20)).all()
     node_items = [S.node(n, uptime=health.uptime(db, n.id)) for n in nodes]
     statuses = {n["status"] for n in node_items}

@@ -73,3 +73,7 @@ export function yuanToCents(v: string): number {
   const s = asciiNumber(v);
   return /^\d+(\.\d{0,2})?$/.test(s) ? Math.round(Number(s) * 100) : NaN;
 }
+
+/** Beijing wall-clock value for <input type="datetime-local"> ⇄ ISO instant. */
+export const toLocalInput = (iso: string | null | undefined) => (iso ? new Date(new Date(iso).getTime() + 8 * 3600e3).toISOString().slice(0, 16) : "");
+export const fromLocalInput = (v: string) => (v ? new Date(`${v}:00+08:00`).toISOString() : null);

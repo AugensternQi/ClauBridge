@@ -82,6 +82,8 @@ class Announcement(TimestampMixin, Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Notify customers automatically when a scheduled announcement goes live.
+    notify_on_publish: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class AuditLog(Base):

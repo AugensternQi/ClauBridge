@@ -9,6 +9,7 @@ import { date, dateTime, relative, yuan } from "../../lib/format";
 import { EVENT, NODE_STATUS, ORDER_STATUS, SERVICE_STATUS, SUB_STATUS } from "../../lib/labels";
 import type { Order, Paged, SubEvent, Subscription } from "../../lib/types";
 import { DemoMark, ExportLink, SearchBox, useUrlFilters } from "./common";
+import { GRANT_TYPE, GrantModal } from "./OwnerActions";
 
 export function AdminSubscriptions() {
   const { values: f, page, set } = useUrlFilters({ q: "", status: "", expiring: "", service_status: "" });
@@ -19,6 +20,7 @@ export function AdminSubscriptions() {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulk, setBulk] = useState({ days: "3", reason: "" });
   const [busy, setBusy] = useState(false);
+  const [granting, setGranting] = useState(false);
   const q = useQuery({
     queryKey: ["admin-subs", f, page],
     queryFn: () => api<Paged<Subscription>>(`/api/admin/subscriptions${qs({ q: f.q, status: f.status, expiring_days: f.expiring, service_status: f.service_status, page })}`),
@@ -39,10 +41,12 @@ export function AdminSubscriptions() {
 
   return (
     <>
-      <PageHead title="订阅" desc="管理订阅生命周期：暂停、恢复、补偿时长、终止。" actions={<>
+      <PageHead title="订阅" desc="管理订阅生命周期：发放、暂停、恢复、补偿时长、终止。" actions={<>
+        {can("subscriptions.grant") && <Button size="sm" onClick={() => setGranting(true)}>发放订阅</Button>}
         {can("subscriptions.manage") && selected.size > 0 && <Button size="sm" variant="primary" onClick={() => setBulkOpen(true)}>批量补偿时长（{selected.size}）</Button>}
         <ExportLink kind="subscriptions" includeDemo />
       </>} />
+      <GrantModal open={granting} onClose={() => setGranting(false)} onDone={(s) => { toast(`已发放订阅 ${s.sub_no}`); nav(`/admin/subscriptions/${s.id}`); }} />
       <div className="card">
         <div className="toolbar">
           <SearchBox value={f.q} onChange={(v) => set({ q: v })} placeholder="搜索订阅号、邮箱、名称" />
@@ -70,7 +74,7 @@ export function AdminSubscriptions() {
                   {items.map((s) => (
                     <tr key={s.id} className="clickable" onClick={() => nav(`/admin/subscriptions/${s.id}`)}>
                       {can("subscriptions.manage") && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`选择 ${s.sub_no}`} checked={selected.has(s.id)} onChange={() => toggle(s.id)} /></td>}
-                      <td><Link to={`/admin/subscriptions/${s.id}`} className="mono small">{s.sub_no}</Link> <DemoMark on={s.is_demo} />{s.label && <div className="tiny muted">{s.label}</div>}</td>
+                      <td><Link to={`/admin/subscriptions/${s.id}`} className="mono small">{s.sub_no}</Link> <DemoMark on={s.is_demo} />{s.grant_type && <span className="badge outline" style={{ marginLeft: 4 }}>{GRANT_TYPE[s.grant_type][0]}</span>}{s.label && <div className="tiny muted">{s.label}</div>}</td>
                       <td className="small">{s.user?.display_name}<div className="tiny muted">{s.user?.email}</div></td>
                       <td className="small nowrap">{s.plan.name}</td>
                       <td><StatusBadge map={SUB_STATUS} value={s.status} /></td>
@@ -141,6 +145,7 @@ export function AdminSubscriptionDetail() {
           <div className="card pad">
             <dl className="kv">
               <dt>方案</dt><dd>{s.plan.name}</dd>
+              <dt>来源</dt><dd>{s.grant_type ? <>员工发放 · {GRANT_TYPE[s.grant_type][0]}<span className="muted small">（无订单、不计收入）</span></> : "付费订单"}</dd>
               <dt>开始时间</dt><dd>{dateTime(s.started_at)}</dd>
               <dt>到期时间</dt><dd>{dateTime(s.current_period_end)} <span className="muted small">（{s.status === "active" ? `剩 ${s.days_left} 天` : relative(s.current_period_end)}）</span></dd>
               <dt>续费提醒</dt><dd>{s.renewal_reminders ? "开启" : "客户已关闭"}</dd>

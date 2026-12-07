@@ -41,8 +41,8 @@ class Unauthorized(AppError):
 class Conflict(AppError):
     status_code = 409
 
-    def __init__(self, message: str, code: str = "conflict"):
-        super().__init__(message, code)
+    def __init__(self, message: str, code: str = "conflict", **extra):
+        super().__init__(message, code, extra=extra or None)
 
 
 class InvalidTransition(Conflict):

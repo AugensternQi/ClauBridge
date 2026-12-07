@@ -33,6 +33,8 @@ class Subscription(TimestampMixin, Base):
     expired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     version: Mapped[int] = mapped_column(Integer, default=1)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Owner-granted access without a payment: complimentary | offline_purchase | compensation. Never revenue.
+    grant_type: Mapped[str | None] = mapped_column(String(24))
 
     plan = relationship("Plan")
     user = relationship("User")
@@ -75,6 +77,9 @@ class Node(TimestampMixin, Base):
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_latency_ms: Mapped[int | None] = mapped_column(Integer)
     public_note: Mapped[str | None] = mapped_column(String(200))
+    # Retired nodes take no new customers, are not health-checked and leave the public status page.
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class NodeCheck(Base):

@@ -119,6 +119,25 @@ class ExtendIn(BaseModel):
     reason: str = Field(min_length=2, max_length=300)
 
 
+class OwnerOrderIn(BaseModel):
+    user_id: int
+    plan_id: int
+    subscription_id: int | None = None  # set for a renewal of one of the customer's subscriptions
+    amount_cents: int | None = Field(None, gt=0)  # manual price; requires price_reason
+    price_reason: str | None = Field(None, max_length=300)
+    note: str | None = Field(None, max_length=300)
+
+
+class GrantIn(BaseModel):
+    user_id: int
+    plan_id: int
+    months: int = Field(0, ge=0, le=36)
+    days: int = Field(0, ge=0, le=366)
+    starts_at: datetime | None = None
+    grant_type: Literal["complimentary", "offline_purchase", "compensation"]
+    reason: str = Field(min_length=2, max_length=300)
+
+
 class ConfirmPaymentIn(BaseModel):
     note: str = Field(min_length=2, max_length=300)
 
@@ -159,6 +178,13 @@ class PlanUpdateIn(BaseModel):
     category_id: int | None = None  # explicit null removes the category
     description: str | None = Field(None, max_length=2000)  # explicit null clears it
     fulfillment: Literal["standard", "manual"] | None = None
+
+
+class LifecycleIn(BaseModel):
+    """Publish / unpublish / archive / restore / to_draft. `confirm` acknowledges a warning
+    (e.g. the product still has active subscriptions)."""
+    action: Literal["publish", "unpublish", "archive", "restore", "to_draft"]
+    confirm: bool = False
 
 
 class CategoryIn(BaseModel):
@@ -239,6 +265,9 @@ class AnnouncementIn(BaseModel):
     is_published: bool = False
     show_on_status_page: bool = True
     notify_customers: bool = False
+    # Optional schedule: shown from starts_at (default: when published) until ends_at (default: no end).
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
 
 
 class AnnouncementUpdateIn(BaseModel):
@@ -249,12 +278,36 @@ class AnnouncementUpdateIn(BaseModel):
     show_on_status_page: bool | None = None
     resolved: bool | None = None
     notify_customers: bool = False
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
 
 
 class CustomerUpdateIn(BaseModel):
     status: Literal["active", "disabled"] | None = None
+    status_reason: str | None = Field(None, max_length=300)
     admin_note: str | None = Field(None, max_length=2000)
     unlock: bool = False
+    email: EmailStr | None = None
+    display_name: str | None = Field(None, max_length=60)
+    wechat_id: str | None = Field(None, max_length=64)
+    use_case: str | None = Field(None, max_length=300)
+    account_type: Literal["individual", "enterprise"] | None = None
+    company_name: str | None = Field(None, max_length=120)
+
+
+class CustomerCreateIn(BaseModel):
+    email: EmailStr
+    display_name: str = Field(min_length=1, max_length=60)
+    account_type: Literal["individual", "enterprise"] = "individual"
+    company_name: str | None = Field(None, max_length=120)
+    wechat_id: str | None = Field(None, max_length=64)
+    admin_note: str | None = Field(None, max_length=2000)
+    send_setup_email: bool = True
+
+
+class AnonymizeIn(BaseModel):
+    reason: str = Field(min_length=2, max_length=300)
+    confirm_email: str = Field(max_length=254)  # the owner types the customer's current email to confirm
 
 
 class StaffCreateIn(BaseModel):

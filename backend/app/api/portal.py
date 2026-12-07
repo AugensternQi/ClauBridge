@@ -1,7 +1,7 @@
 """Customer-facing API. Every query here is scoped to ctx.user — never trust IDs from the client."""
 
 from fastapi import APIRouter, Depends, Header
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api import serializers as S
@@ -19,7 +19,7 @@ from app.schemas.inputs import (
     ChangePasswordIn, MockPayIn, OrderIn, OrganizationIn, ProfileIn, RemindersIn, ReplyIn, SubLabelIn, TicketIn,
     TransferNoteIn,
 )
-from app.services import auth, billing, site_settings, tickets
+from app.services import announcements, auth, billing, site_settings, tickets
 from app.services import subscriptions as subs
 
 router = APIRouter(prefix="/api/me", tags=["portal"])
@@ -114,8 +114,7 @@ def overview(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db)) -> 
         Notification.user_id == uid, Notification.read_at.is_(None)))
     now = utcnow()
     anns = db.scalars(select(Announcement).where(
-        Announcement.is_published.is_(True), Announcement.resolved_at.is_(None),
-        or_(Announcement.ends_at.is_(None), Announcement.ends_at > now)).order_by(Announcement.created_at.desc()).limit(3)).all()
+        announcements.visible(now), Announcement.resolved_at.is_(None)).order_by(Announcement.created_at.desc()).limit(3)).all()
 
     # "Next actions" are derived server-side so the dashboard always tells the customer what to do.
     actions = []

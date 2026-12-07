@@ -115,6 +115,66 @@ def create_order(db: Session, user: User, plan_id: int, subscription_id: int | N
     return order, True
 
 
+def owner_create_order(db: Session, actor: User, customer_id: int, plan_id: int, subscription_id: int | None,
+                       amount_cents: int | None, price_reason: str | None, note: str | None,
+                       idempotency_key: str | None, ip: str | None) -> Order:
+    """An owner opens an order on a customer's behalf. It follows every rule a customer order does
+    (sales switch, product availability, subscription limit, pricing) and stays *pending*: it only becomes
+    paid through the normal verified-payment path. An optional manual price must be explained."""
+    customer = db.get(User, customer_id)
+    if not customer or customer.role != "customer":
+        raise NotFound("客户不存在")
+    if customer.anonymized_at is not None:
+        raise AppError("该账号已注销，不能创建订单", "account_anonymized")
+    if subscription_id is not None and (s := db.get(Subscription, subscription_id)) is not None and s.user_id != customer.id:
+        raise AppError("该订阅不属于此客户", "subscription_mismatch")
+    order, created = create_order(db, customer, plan_id, subscription_id, idempotency_key, ip)
+    if not created:
+        if idempotency_key and order.idempotency_key == idempotency_key:
+            return order  # a retried submit of the same form
+        raise Conflict(f"该客户已有同一产品的待支付订单 {order.order_no}，请直接处理该订单或先取消它", "open_order_exists",
+                       order_id=order.id)
+    order.created_by_id = actor.id
+    order.expires_at = max(order.expires_at, utcnow() + timedelta(hours=72))  # time for a bank transfer
+    detail = {"order_no": order.order_no, "customer_id": customer.id, "quoted_cents": order.amount_cents,
+              "price_type": order.price_type, "note": note}
+    if amount_cents is not None and amount_cents != order.amount_cents:
+        plan = db.get(Plan, plan_id)
+        if not price_reason or len(price_reason.strip()) < 2:
+            raise AppError("手动调整价格时必须填写原因", "price_reason_required")
+        if not (1 <= amount_cents <= plan.price_cents):
+            raise AppError(f"手动价格需在 ¥0.01 与常规价 {fmt_yuan(plan.price_cents)} 之间", "invalid_amount")
+        order.amount_cents, order.price_type, order.promotion_id = amount_cents, "manual", None
+        order.plan_snapshot = {**order.plan_snapshot, "charged_cents": amount_cents, "price_type": "manual",
+                               "manual_price_reason": price_reason.strip()[:300]}
+        order.plan_snapshot.pop("promotion_id", None)
+        order.plan_snapshot.pop("promotion_name", None)
+        detail.update(amount_cents=amount_cents, price_reason=price_reason.strip()[:300])
+    audit.record(db, actor, "order.create_for_customer", "order", order.id, detail, ip)
+    notify(db, customer, "order_created_by_staff", "已为你创建订单",
+           f"我们已为你创建订单 {order.order_no}（{order.plan_snapshot['name']}，应付 {fmt_yuan(order.amount_cents)}）。"
+           f"请在订单页面查看付款方式；付款确认后服务才会开通。",
+           f"/app/orders/{order.id}", email=True)
+    return order
+
+
+def owner_cancel_order(db: Session, actor: User, order_id: int, reason: str, ip: str | None) -> Order:
+    """Cancel an unpaid order. Paid orders are never cancelled here: they go through refunds."""
+    order = lock_order(db, order_id=order_id)
+    if order.status != "pending":
+        raise InvalidTransition(f"订单当前为「{ORDER_STATUS_LABELS[order.status]}」，只有待支付订单可以取消；已付款订单请走退款流程")
+    if db.scalar(select(func.count()).select_from(Payment).where(Payment.order_id == order.id,
+                                                                 Payment.status == "succeeded")):
+        raise InvalidTransition("该订单已有成功的付款记录，不能取消")
+    order.status, order.cancelled_at, order.cancel_reason = "cancelled", utcnow(), reason.strip()[:300]
+    audit.record(db, actor, "order.cancel_by_staff", "order", order.id,
+                 {"order_no": order.order_no, "reason": order.cancel_reason, "amount_cents": order.amount_cents}, ip)
+    notify(db, db.get(User, order.user_id), "order_cancelled", "订单已取消",
+           f"订单 {order.order_no} 已被取消。原因：{order.cancel_reason}。如已付款或有疑问，请通过工单联系我们。",
+           f"/app/orders/{order.id}", email=True)
+    return order
+
+
 def get_owned_order(db: Session, user: User, order_id: int) -> Order:
     order = db.get(Order, order_id)
     if not order or order.user_id != user.id:

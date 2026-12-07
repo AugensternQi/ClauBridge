@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.core.errors import AppError, InvalidTransition, NotFound
 from app.core.security import decrypt_field, encrypt_field
-from app.models import Node, Order, ReminderLog, ServiceAccount, Subscription, SubscriptionEvent, User
+from app.models import Node, Order, Plan, ReminderLog, ServiceAccount, Subscription, SubscriptionEvent, User
 from app.models.base import utcnow
 from app.providers.provisioning import ProvisionError, provisioner
 from app.services import audit
@@ -55,7 +55,7 @@ def choose_node(db: Session) -> Node | None:
     rows = db.execute(
         select(Node, func.coalesce(load.c.n, 0))
         .outerjoin(load, load.c.node_id == Node.id)
-        .where(Node.accepting_new.is_(True), Node.maintenance.is_(False), Node.status.in_(("online", "degraded")))
+        .where(Node.accepting_new.is_(True), Node.maintenance.is_(False), Node.retired_at.is_(None), Node.status.in_(("online", "degraded")))
         .order_by((Node.status == "degraded").asc(), func.coalesce(load.c.n, 0) * 1.0 / Node.capacity, Node.id)
     ).all()
     for node, n in rows:
@@ -232,6 +232,49 @@ def restore(db: Session, sub_id: int, actor: User, ip: str | None, compensate_da
     audit.record(db, actor, "subscription.restore", "subscription", sub.id, {"compensate_days": compensate_days}, ip)
     notify(db, sub.user, "subscription_restored", "订阅已恢复",
            f"订阅 {sub.sub_no} 已恢复为「{STATUS_LABELS[sub.status]}」。", f"/app/subscriptions/{sub.id}")
+    return sub
+
+
+GRANT_TYPES = {"complimentary": "赠送", "offline_purchase": "线下已付款", "compensation": "补偿"}
+
+
+def grant(db: Session, actor: User, customer_id: int, plan_id: int, months: int, days: int,
+          starts_at: datetime | None, grant_type: str, reason: str, ip: str | None) -> Subscription:
+    """Owner-granted access. Creates a subscription with NO order and NO payment, so it never counts
+    as revenue; the grant type, reason and actor are kept on the subscription's event log and in audit."""
+    if grant_type not in GRANT_TYPES:
+        raise AppError("不支持的发放类型", "invalid_grant_type")
+    if months < 0 or days < 0 or months + days == 0 or months > 36 or days > 366:
+        raise AppError("请设置有效的时长（1–36 个月和 / 或 1–366 天）", "invalid_duration")
+    user = db.get(User, customer_id)
+    if not user or user.role != "customer":
+        raise NotFound("客户不存在")
+    if user.status != "active" or user.anonymized_at is not None:
+        raise AppError("该账号已停用或注销，不能发放订阅", "account_disabled")
+    plan = db.get(Plan, plan_id)
+    if not plan or plan.is_draft or plan.archived_at is not None:
+        raise AppError("只能发放已上架或已下架的产品；草稿与已归档产品不能发放", "plan_unavailable")
+    now = utcnow()
+    start = starts_at or now
+    if start > now + timedelta(minutes=5):
+        raise AppError("开始时间不能晚于现在；如需将来生效，请到时再发放", "invalid_start")
+    if start < now - timedelta(days=366):
+        raise AppError("开始时间最早只能追溯一年", "invalid_start")
+    end = add_months(start, months) + timedelta(days=days)
+    if end <= now:
+        raise AppError("按此开始时间与时长计算，订阅已经到期，请调整", "already_expired")
+    sub = Subscription(sub_no=human_no("S", now), user_id=user.id, plan_id=plan.id, status="active", started_at=start,
+                       current_period_end=end, is_demo=user.is_demo, grant_type=grant_type)
+    db.add(sub)
+    db.flush()
+    detail = {"grant_type": grant_type, "reason": reason, "months": months, "days": days,
+              "starts_at": start.isoformat(), "until": end.isoformat(), "plan": plan.code}
+    log_event(db, sub, "granted", detail, actor)
+    provision(db, sub, actor)
+    audit.record(db, actor, "subscription.grant", "subscription", sub.id, {**detail, "customer_id": user.id}, ip)
+    notify(db, user, "subscription_activated", "订阅已开通",
+           f"我们已为你开通订阅 {sub.sub_no}（{plan.name}，{GRANT_TYPES[grant_type]}），有效期至 {fmt_date(end)}。",
+           f"/app/subscriptions/{sub.id}", email=True)
     return sub
 
 

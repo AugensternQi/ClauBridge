@@ -44,7 +44,7 @@ export type PlansResponse = {
   promo: Promo; server_time: string; first_time_customer: boolean; kind: "new" | "renewal";
 };
 
-export const PRICE_TYPE: Record<string, string> = { regular: "常规价", intro: "首月价", launch_promo: "上线限时价", campaign: "活动价" };
+export const PRICE_TYPE: Record<string, string> = { regular: "常规价", intro: "首月价", launch_promo: "上线限时价", campaign: "活动价", manual: "手动定价" };
 
 /** Plans grouped under their category, in the server's order; uncategorised plans come last. */
 export function groupByCategory(plans: PublicPlan[]): { category: Category | null; plans: PublicPlan[] }[] {

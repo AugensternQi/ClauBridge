@@ -24,7 +24,7 @@ def plan(p: Plan) -> dict:
             "currency": p.currency, "features": p.features or [],
             "is_active": p.is_active, "is_featured": p.is_featured, "sort_order": p.sort_order,
             "is_draft": p.is_draft, "description": p.description, "fulfillment": p.fulfillment,
-            "category": category(p.category) if p.category else None,
+            "category": category(p.category) if p.category else None, "archived_at": iso(p.archived_at),
             "monthly_equivalent_cents": round(p.price_cents / p.period_months)}
 
 
@@ -48,7 +48,8 @@ def user_admin(u: User) -> dict:
             "account_type": u.account_type, "company_name": u.organization.name if u.organization else None,
             "wechat_id": u.wechat_id, "use_case": u.use_case, "created_at": iso(u.created_at),
             "last_login_at": iso(u.last_login_at), "is_demo": u.is_demo, "admin_note": u.admin_note,
-            "locked_until": iso(u.locked_until)}
+            "locked_until": iso(u.locked_until), "anonymized_at": iso(u.anonymized_at),
+            "email_verified": u.email_verified_at is not None}
 
 
 def service(svc: ServiceAccount | None, staff: bool = False) -> dict | None:
@@ -78,7 +79,7 @@ def subscription(s: Subscription, staff: bool = False) -> dict:
            "hours_left": max(0, int(days_left * 24)),
            "renewal_reminders": s.renewal_reminders, "suspended_reason": s.suspended_reason,
            "cancelled_at": iso(s.cancelled_at), "expired_at": iso(s.expired_at),
-           "service": service(s.service, staff), "is_demo": s.is_demo}
+           "service": service(s.service, staff), "is_demo": s.is_demo, "grant_type": s.grant_type}
     if staff:
         out["user"] = {"id": s.user.id, "email": s.user.email, "display_name": s.user.display_name}
     return out
@@ -109,6 +110,8 @@ def order(o: Order, staff: bool = False, detail: bool = False) -> dict:
            "plan_name": o.plan_snapshot.get("name"), "plan_id": o.plan_id, "subscription_id": o.subscription_id,
            "payment_method": o.payment_method, "created_at": iso(o.created_at), "expires_at": iso(o.expires_at),
            "paid_at": iso(o.paid_at), "customer_note": o.customer_note, "is_demo": o.is_demo,
+           "cancelled_at": iso(o.cancelled_at), "cancel_reason": o.cancel_reason, "created_by_staff": o.created_by_id is not None,
+           "manual_price_reason": snap.get("manual_price_reason"),
            "seconds_to_expiry": max(0, int((o.expires_at - utcnow()).total_seconds())) if o.status == "pending" else 0}
     if detail:
         out["payments"] = [payment(p) for p in o.payments if staff or p.status == "succeeded"]
@@ -147,7 +150,7 @@ def ticket(t: Ticket, staff: bool = False, with_messages: bool = False) -> dict:
 def announcement(a: Announcement) -> dict:
     return {"id": a.id, "title": a.title, "body": a.body, "level": a.level, "is_published": a.is_published,
             "show_on_status_page": a.show_on_status_page, "starts_at": iso(a.starts_at), "ends_at": iso(a.ends_at),
-            "resolved_at": iso(a.resolved_at), "created_at": iso(a.created_at)}
+            "resolved_at": iso(a.resolved_at), "created_at": iso(a.created_at), "updated_at": iso(a.updated_at)}
 
 
 def node(n: Node, staff: bool = False, uptime: float | None = None, load: int | None = None) -> dict:
@@ -157,7 +160,7 @@ def node(n: Node, staff: bool = False, uptime: float | None = None, load: int | 
     if staff:
         out.update({"host": n.host, "port": n.port, "check_method": n.check_method, "simulated_state": n.simulated_state,
                     "maintenance": n.maintenance, "capacity": n.capacity, "accepting_new": n.accepting_new,
-                    "load": load})
+                    "load": load, "retired_at": iso(n.retired_at), "archived_at": iso(n.archived_at)})
     return out
 
 

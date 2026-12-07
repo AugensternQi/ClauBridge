@@ -12,7 +12,7 @@ from app.models.base import TimestampMixin, check_in
 ORDER_STATUSES = ("pending", "paid", "cancelled", "expired", "refunded", "partially_refunded")
 ORDER_KINDS = ("new", "renewal")
 # How an order's amount was determined (see app/services/pricing.py).
-PRICE_TYPES = ("regular", "intro", "launch_promo", "campaign")
+PRICE_TYPES = ("regular", "intro", "launch_promo", "campaign", "manual")
 # How a paid subscription is delivered: "standard" follows PC_PROVISIONER; "manual" is always staff-delivered.
 FULFILLMENT_METHODS = ("standard", "manual")
 PAYMENT_STATUSES = ("succeeded", "failed")
@@ -58,6 +58,8 @@ class Plan(TimestampMixin, Base):
     category_id: Mapped[int | None] = mapped_column(ForeignKey("product_categories.id"))
     description: Mapped[str | None] = mapped_column(Text)
     fulfillment: Mapped[str] = mapped_column(String(16), default="standard", server_default="standard")
+    # Archived products are retired for good: hidden from the default admin list, never sold. Restorable.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     category: Mapped["ProductCategory | None"] = relationship()
 
@@ -82,6 +84,7 @@ class Promotion(TimestampMixin, Base):
     new_customers_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Campaign-priced orders must be paid within this many minutes (the price is locked for that long).
     hold_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     items: Mapped[list["PromotionItem"]] = relationship(back_populates="promotion", cascade="all, delete-orphan",
                                                         order_by="PromotionItem.id")
@@ -133,9 +136,12 @@ class Order(TimestampMixin, Base):
     customer_note: Mapped[str | None] = mapped_column(String(300))
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     promotion_id: Mapped[int | None] = mapped_column(ForeignKey("promotions.id"))
+    # Set when an owner created the order on the customer's behalf (the customer still pays the normal way).
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    cancel_reason: Mapped[str | None] = mapped_column(String(300))
 
     plan: Mapped["Plan"] = relationship()
-    user = relationship("User")
+    user = relationship("User", foreign_keys=[user_id])
     payments: Mapped[list["Payment"]] = relationship(back_populates="order", order_by="Payment.id")
     refunds: Mapped[list["Refund"]] = relationship(back_populates="order", order_by="Refund.id")
 

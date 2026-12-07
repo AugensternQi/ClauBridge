@@ -12,6 +12,7 @@ export type PublicConfig = {
   sales_open: boolean;
   product_claims_verified: boolean;
   refund_window_days: number;
+  reminder_days?: number[];
   maintenance_banner: string;
   manual_payment_instructions: string;
   payment_mode: "mock" | "manual" | "live";

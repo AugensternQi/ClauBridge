@@ -14,8 +14,12 @@ from app.core.deps import Ctx, require
 from app.core.errors import AppError, NotFound
 from app.models import AuditLog, Order, Organization, Refund, Subscription, SubscriptionEvent, Ticket, User
 from app.models.base import utcnow
-from app.schemas.inputs import ConfirmPaymentIn, CustomerUpdateIn, ExtendIn, ReasonIn, RefundIn, RestoreIn
-from app.services import analytics, audit, billing
+from app.schemas.inputs import (
+    AnonymizeIn, ConfirmPaymentIn, CustomerCreateIn, CustomerUpdateIn, ExtendIn, GrantIn, OwnerOrderIn, ReasonIn,
+    RefundIn, RestoreIn,
+)
+from app.services import analytics, audit, billing, customers as cust
+from app.services.auth import send_password_setup
 from app.services import subscriptions as subs
 from app.services.numbering import CN
 
@@ -84,19 +88,33 @@ def customer(user_id: int, _: Ctx = Depends(require("customers.view")), db: Sess
             "activity": [_audit(a) for a in logs]}
 
 
+@router.post("/customers")
+def create_customer(body: CustomerCreateIn, ctx: Ctx = Depends(require("customers.manage")), db: Session = Depends(get_db)) -> dict:
+    u = cust.create(db, ctx.user, body.email, body.display_name, body.account_type, body.company_name,
+                    body.wechat_id, body.admin_note, ctx.ip)
+    db.commit()
+    sent = False
+    if body.send_setup_email:
+        try:
+            send_password_setup(db, u, ctx.user, ctx.ip, new_account=True)
+            db.commit()
+            sent = True
+        except AppError:
+            db.rollback()  # the account exists; the owner can resend from the customer page
+    db.refresh(u)
+    return {"customer": S.user_admin(u), "setup_email_sent": sent}
+
+
 @router.patch("/customers/{user_id}")
 def update_customer(user_id: int, body: CustomerUpdateIn, ctx: Ctx = Depends(require("customers.manage")),
                     db: Session = Depends(get_db)) -> dict:
-    u = db.get(User, user_id)
-    if not u or u.role != "customer":
-        raise NotFound("客户不存在")
+    u = cust.get_customer(db, user_id)
+    profile = body.model_dump(exclude_unset=True, include=set(cust.PROFILE_FIELDS))
+    if profile:
+        cust.update_profile(db, ctx.user, u, profile, ctx.ip)
+    if body.status:
+        cust.set_status(db, ctx.user, u, body.status, body.status_reason, ctx.ip)
     changes = {}
-    if body.status and body.status != u.status:
-        changes["status"] = [u.status, body.status]
-        u.status = body.status
-        if body.status == "disabled":
-            from app.services.auth import revoke_all
-            revoke_all(db, u.id)
     if body.admin_note is not None and body.admin_note != u.admin_note:
         changes["admin_note"] = True
         u.admin_note = body.admin_note
@@ -106,6 +124,32 @@ def update_customer(user_id: int, body: CustomerUpdateIn, ctx: Ctx = Depends(req
     if changes:
         audit.record(db, ctx.user, "customer.update", "user", u.id, changes, ctx.ip)
     db.commit()
+    db.refresh(u)
+    return {"customer": S.user_admin(u)}
+
+
+@router.post("/customers/{user_id}/password-setup")
+def customer_password_setup(user_id: int, ctx: Ctx = Depends(require("customers.manage")), db: Session = Depends(get_db)) -> dict:
+    u = cust.get_customer(db, user_id)
+    send_password_setup(db, u, ctx.user, ctx.ip, new_account=u.last_login_at is None)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/customers/{user_id}/anonymize-check")
+def anonymize_check(user_id: int, _: Ctx = Depends(require("customers.manage")), db: Session = Depends(get_db)) -> dict:
+    return cust.anonymize_blockers(db, cust.get_customer(db, user_id))
+
+
+@router.post("/customers/{user_id}/anonymize")
+def anonymize_customer(user_id: int, body: AnonymizeIn, ctx: Ctx = Depends(require("customers.manage")),
+                       db: Session = Depends(get_db)) -> dict:
+    u = cust.get_customer(db, user_id)
+    if body.confirm_email.strip().lower() != u.email:
+        raise AppError("确认邮箱与该客户的邮箱不一致", "confirm_mismatch")
+    cust.anonymize(db, ctx.user, u, body.reason.strip(), ctx.ip)
+    db.commit()
+    db.refresh(u)
     return {"customer": S.user_admin(u)}
 
 
@@ -197,6 +241,13 @@ class BulkExtendIn(BaseModel):
     reason: str = Field(min_length=2, max_length=300)
 
 
+@router.post("/subscriptions/grant")
+def grant_subscription(body: GrantIn, ctx: Ctx = Depends(require("subscriptions.grant")), db: Session = Depends(get_db)) -> dict:
+    s = subs.grant(db, ctx.user, body.user_id, body.plan_id, body.months, body.days, body.starts_at,
+                   body.grant_type, body.reason.strip(), ctx.ip)
+    return _sub_out(db, s)
+
+
 @router.post("/subscriptions/bulk-extend")
 def bulk_extend(body: BulkExtendIn, ctx: Ctx = Depends(require("subscriptions.manage")), db: Session = Depends(get_db)) -> dict:
     """Incident compensation: extend many subscriptions at once. Each is processed in its own
@@ -239,6 +290,24 @@ def order(order_id: int, _: Ctx = Depends(require("orders.view")), db: Session =
     o = db.get(Order, order_id)
     if not o:
         raise NotFound("订单不存在")
+    return {"order": S.order(o, staff=True, detail=True)}
+
+
+@router.post("/orders")
+def create_order_for_customer(body: OwnerOrderIn, idempotency_key: str | None = Header(None, max_length=80),
+                              ctx: Ctx = Depends(require("orders.manage")), db: Session = Depends(get_db)) -> dict:
+    o = billing.owner_create_order(db, ctx.user, body.user_id, body.plan_id, body.subscription_id, body.amount_cents,
+                                   body.price_reason, (body.note or "").strip() or None, idempotency_key, ctx.ip)
+    db.commit()
+    db.refresh(o)
+    return {"order": S.order(o, staff=True, detail=True)}
+
+
+@router.post("/orders/{order_id}/cancel")
+def cancel_order(order_id: int, body: ReasonIn, ctx: Ctx = Depends(require("orders.manage")), db: Session = Depends(get_db)) -> dict:
+    o = billing.owner_cancel_order(db, ctx.user, order_id, body.reason, ctx.ip)
+    db.commit()
+    db.refresh(o)
     return {"order": S.order(o, staff=True, detail=True)}
 
 

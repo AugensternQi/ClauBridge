@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import { Brand, EnvBanner, useConfig } from "../components/brand";
 import { IMenu, IX } from "../components/icons";
 import { useAuth } from "../lib/auth";
+import { exitPreview, useContentPreview, useDoc, useFill } from "../lib/content";
 
 const NAV = [
   { to: "/#product", label: "产品" },
@@ -34,8 +35,18 @@ export default function PublicLayout() {
 
   const appLink = user ? (user.is_staff ? "/admin" : "/app") : null;
 
+  const preview = useContentPreview();
   return (
     <>
+      {preview && (
+        <div className="cms-preview-bar" role="status">
+          <span><strong>预览模式</strong> · 正在显示尚未发布的草稿，客户看不到这些修改</span>
+          <span className="row" style={{ ["--gap" as any]: "8px" }}>
+            <Link to="/admin/content" className="btn sm secondary">返回内容管理</Link>
+            <button type="button" className="btn sm ghost" onClick={exitPreview}>退出预览</button>
+          </span>
+        </div>
+      )}
       <EnvBanner />
       <header className={`site-header ${scrolled ? "scrolled" : ""}`}>
         <div className="container inner">
@@ -72,13 +83,16 @@ export default function PublicLayout() {
 
 function Footer() {
   const { data } = useConfig();
+  const d = useDoc("site.footer");
+  const f = useFill();
   return (
     <footer className="site-footer">
       <div className="container">
         <div className="cols">
           <div className="stack" style={{ ["--gap" as any]: "12px" }}>
             <Brand />
-            <p style={{ maxWidth: 320 }}>{data?.site_tagline}</p>
+            <p style={{ maxWidth: 320 }}>{d?.blurb ? f(d.blurb) : data?.site_tagline}</p>
+            {data?.support_email && <p className="small"><a href={`mailto:${data.support_email}`}>{data.support_email}</a></p>}
           </div>
           <div>
             <h5>产品</h5>
@@ -109,14 +123,10 @@ function Footer() {
         <hr className="divider" style={{ margin: "36px 0 20px" }} />
         <div className="row between wrap small">
           <span>© {new Date().getFullYear()} {data?.site_name ?? "ClauBridge"}。保留所有权利。</span>
-          <span>本服务仅面向合法合规的业务用途，使用者须遵守所在地法律及第三方平台条款。</span>
+          <span>{d && f(d.compliance)}</span>
         </div>
-        <div className="small muted" style={{ marginTop: 10 }}>
-          {data?.site_name ?? "ClauBridge"} 为独立运营的服务，与 Anthropic 及其 Claude 产品不存在任何隶属、合作或授权关系。
-        </div>
-        <div className="small muted" style={{ marginTop: 6 }}>
-          Mac、Mac mini 与 macOS 是 Apple Inc. 在美国及其他国家和地区注册的商标。{data?.site_name ?? "ClauBridge"} 与 Apple Inc. 无关联，未获其赞助或认可；页面中的设备插图为示意。
-        </div>
+        {d?.independence && <div className="small muted" style={{ marginTop: 10 }}>{f(d.independence)}</div>}
+        {d?.trademark && <div className="small muted" style={{ marginTop: 6 }}>{f(d.trademark)}</div>}
       </div>
     </footer>
   );

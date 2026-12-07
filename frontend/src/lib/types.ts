@@ -6,7 +6,7 @@ export type Service = {
 };
 
 export type Subscription = {
-  id: number; sub_no: string; label: string | null; status: string;
+  id: number; sub_no: string; label: string | null; status: string; grant_type?: "complimentary" | "offline_purchase" | "compensation" | null;
   plan: { id: number; name: string; period_months: number; price_cents: number };
   started_at: string; current_period_end: string; days_left: number; hours_left: number;
   renewal_reminders: boolean; suspended_reason: string | null; cancelled_at: string | null; expired_at: string | null;
@@ -19,10 +19,11 @@ export type Refund = { id: number; refund_no: string; amount_cents: number; reas
 
 export type Order = {
   id: number; order_no: string; kind: "new" | "renewal"; status: string; amount_cents: number; refunded_cents: number;
-  price_type: "regular" | "intro" | "launch_promo"; regular_price_cents: number | null;
+  price_type: "regular" | "intro" | "launch_promo" | "campaign" | "manual"; regular_price_cents: number | null;
   currency: string; period_months: number; plan_name: string; plan_id: number; subscription_id: number | null;
   payment_method: string | null; created_at: string; expires_at: string; paid_at: string | null; customer_note: string | null;
   is_demo: boolean; seconds_to_expiry: number;
+  cancelled_at?: string | null; cancel_reason?: string | null; created_by_staff?: boolean; manual_price_reason?: string | null;
   payments?: Payment[]; refunds?: Refund[];
   user?: { id: number; email: string; display_name: string };
 };
@@ -43,6 +44,7 @@ export type Ticket = {
 };
 
 export type Announcement = { id: number; title: string; body: string; level: string; is_published: boolean; show_on_status_page: boolean;
-  starts_at: string | null; ends_at: string | null; resolved_at: string | null; created_at: string; notified_at?: string | null };
+  starts_at: string | null; ends_at: string | null; resolved_at: string | null; created_at: string; notified_at?: string | null;
+  state?: "draft" | "scheduled" | "live" | "expired"; notify_on_publish?: boolean; updated_at?: string };
 
 export type Paged<T> = { items: T[]; total: number; page: number; page_size: number };

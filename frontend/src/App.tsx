@@ -11,6 +11,7 @@ import { Announcements, Nodes, Plans } from "./pages/admin/Catalog";
 import { CustomerDetail, Customers } from "./pages/admin/Customers";
 import Dashboard from "./pages/admin/Dashboard";
 import Promotions from "./pages/admin/Promotions";
+import ContentManager from "./pages/admin/Content";
 import { AdminTicketDetail, AdminTickets, Audit, Outbox, SiteSettings, Staff } from "./pages/admin/Ops";
 import { AdminOrderDetail, AdminOrders, AdminRefunds } from "./pages/admin/Orders";
 import { AdminSubscriptionDetail, AdminSubscriptions } from "./pages/admin/Subscriptions";
@@ -65,6 +66,7 @@ function AdminShell() {
       { to: "/admin/refunds", label: "退款记录", icon: <IRefund />, perm: "orders.view" },
       { to: "/admin/plans", label: "产品与定价", icon: <ITag />, perm: "dashboard.view" },
       { to: "/admin/promotions", label: "促销活动", icon: <ISpark />, perm: "dashboard.view" },
+      { to: "/admin/content", label: "内容管理", icon: <IHome />, perm: "content.manage" },
     ] },
     { title: "服务与支持", items: [
       { to: "/admin/tickets", label: "工单", icon: <IChat />, perm: "tickets.view", count: t?.open_tickets },
@@ -124,6 +126,7 @@ export default function App() {
         <Route path="refunds" element={<AdminRefunds />} />
         <Route path="plans" element={<Plans />} />
         <Route path="promotions" element={<Promotions />} />
+        <Route path="content" element={<ContentManager />} />
         <Route path="nodes" element={<Nodes />} />
         <Route path="tickets" element={<AdminTickets />} />
         <Route path="tickets/:id" element={<AdminTicketDetail />} />

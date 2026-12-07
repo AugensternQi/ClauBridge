@@ -49,6 +49,8 @@ class User(TimestampMixin, Base):
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     failed_login_count: Mapped[int] = mapped_column(default=0, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Personal data removed on request; financial and audit records are kept (see services/customers.py).
+    anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     organization: Mapped[Organization | None] = relationship(foreign_keys=[organization_id])
 

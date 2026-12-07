@@ -1,125 +1,33 @@
-import { Link, useParams } from "react-router-dom";
-import { useConfig } from "../../components/brand";
-import { Callout } from "../../components/ui";
+import { useParams } from "react-router-dom";
+import { Callout, Skeleton } from "../../components/ui";
+import { date } from "../../lib/format";
+import { Markup, useFill, useSiteContent } from "../../lib/content";
 import NotFound from "./NotFound";
 
-const UPDATED = "2026 年 12 月 4 日";
+const DOCS = new Set(["terms", "privacy", "refund", "acceptable-use"]);
 
+/** Legal documents come from the content manager; every published version is kept on record there. */
 export default function Legal() {
   const { doc } = useParams();
-  const { data } = useConfig();
-  const name = data?.site_name ?? "ClauBridge";
-  const days = data?.refund_window_days ?? 3;
-  const docs: Record<string, { title: string; body: JSX.Element }> = {
-    terms: {
-      title: "服务条款",
-      body: (
-        <>
-          <p>欢迎使用 {name}（以下简称“本服务”）。在注册或使用本服务前，请仔细阅读本条款。完成注册即表示你已阅读并同意本条款。</p>
-          <p>{name} 为独立运营的服务，与 Anthropic 及其 Claude 产品不存在任何隶属、合作或授权关系。</p>
-          <h2>1. 服务内容</h2>
-          <p>本服务为订阅制的网络连接服务及配套的账户、订阅、账单与客户支持管理功能。具体服务范围以你所购买的套餐及订阅详情页展示为准。</p>
-          <h2>2. 账号</h2>
-          <ul>
-            <li>你应提供真实、有效的注册信息，并妥善保管登录凭证。因保管不善导致的损失由你自行承担。</li>
-            <li>一个账号可持有多个订阅，上限以系统设置为准；企业客户可联系客服申请调整。</li>
-            <li>发现账号被盗用或异常，请立即修改密码并联系客服。</li>
-          </ul>
-          <h2>3. 订阅、付款与续费</h2>
-          <ul>
-            <li>订单金额在下单时由系统计算并锁定，订单需在支付窗口内完成支付，超时自动关闭。</li>
-            <li>部分套餐设有新用户首期价，正式上线时可能另有限时优惠价。两者仅适用于从未有过付款记录的账号的第一个周期，每个账号限享一次（已退款的订单同样计入）；之后的续费按套餐常规价格计费，并在下单与订单页面明确展示。</li>
-            <li>本服务不进行自动扣款。到期前我们会提醒你续费，续费后有效期自动顺延。</li>
-            <li>订阅到期后服务暂停，并在保留期内保留配置；超出保留期后相关资源将被释放。</li>
-          </ul>
-          <h2>4. 合规使用</h2>
-          <p>你承诺仅将本服务用于合法合规的用途，并遵守<Link className="linkish" to="/legal/acceptable-use">合规使用规范</Link>。违反规范的，我们有权暂停或终止服务。</p>
-          <h2>5. 第三方平台</h2>
-          <p>本服务不对任何第三方平台的可用性、账号状态或风控策略作出保证。你使用第三方平台时应遵守其服务条款，相关后果由你自行承担。</p>
-          <h2>6. 服务变更与中断</h2>
-          <p>我们会尽力保障服务稳定，但不承诺服务永不中断。计划内维护将提前在服务状态页公告；因不可抗力、上游服务商或第三方原因导致的中断，我们将及时通知并视情况给予时长补偿。</p>
-          <h2>7. 责任限制</h2>
-          <p>在法律允许的范围内，本服务对间接损失不承担责任，累计赔偿责任不超过你就相关订阅实际支付的费用。</p>
-          <h2>8. 条款变更</h2>
-          <p>条款如有重大变更，我们将通过站内通知或邮件告知。变更生效后继续使用本服务即视为接受变更后的条款。</p>
-        </>
-      ),
-    },
-    privacy: {
-      title: "隐私政策",
-      body: (
-        <>
-          <p>我们重视你的隐私。本政策说明我们收集哪些信息、为什么收集以及如何保护它们。</p>
-          <h2>我们收集的信息</h2>
-          <ul>
-            <li><strong>账号信息</strong>：邮箱、称呼、密码（仅存储不可逆的哈希值）、账号类型。</li>
-            <li><strong>企业信息</strong>（如适用）：公司名称、开票信息，用于生成收据。</li>
-            <li><strong>联系信息</strong>（可选）：微信号，便于客服联系。</li>
-            <li><strong>订单与账单记录</strong>：用于履约、对账与售后。</li>
-            <li><strong>安全日志</strong>：登录时间、IP 地址与设备信息，用于账号安全保护与异常排查。</li>
-          </ul>
-          <h2>我们不会收集的信息</h2>
-          <p>我们不会、也不需要收集你在任何第三方平台的账号密码、验证码、Cookie 或其他登录凭证。任何人以我们的名义索要上述信息，均非官方行为。</p>
-          <h2>信息的使用与共享</h2>
-          <p>你的信息仅用于提供和改进服务、处理付款、客户支持及履行法律义务。我们不会出售你的个人信息。仅在法律要求或为完成支付等必要环节时，向相关方提供最少必要的信息。</p>
-          <h2>信息安全</h2>
-          <ul>
-            <li>密码使用 Argon2id 算法哈希存储；服务接入凭据加密存储。</li>
-            <li>登录会话可在“账户与安全”中查看并随时注销。</li>
-            <li>后台所有敏感操作均记录审计日志。</li>
-          </ul>
-          <h2>你的权利</h2>
-          <p>你可以随时在客户中心查看和修改个人资料。如需导出或删除账号数据，请提交工单，我们将在核实身份后处理（法律要求保留的财务记录除外）。</p>
-        </>
-      ),
-    },
-    refund: {
-      title: "退款政策",
-      body: (
-        <>
-          <ul>
-            <li><strong>首次购买 {days} 天内</strong>：如因我方原因无法正常使用，可提交工单申请全额退款。</li>
-            <li><strong>其他情况</strong>：可提交工单说明情况，我们会根据剩余有效期协商部分退款。</li>
-            <li><strong>违反合规使用规范</strong>而被终止的订阅，不予退款。</li>
-            <li>退款将按原支付渠道退回；对公转账订单由客服与你确认退款账户。</li>
-            <li>全额退款后，对应订阅将被终止，服务随即停止。</li>
-          </ul>
-          <p>每一笔退款都会在“账单”页面留有记录，你可以随时查看。</p>
-        </>
-      ),
-    },
-    "acceptable-use": {
-      title: "合规使用规范",
-      body: (
-        <>
-          <p>为了保障所有用户的权益与服务的长期稳定，使用本服务时你需要遵守以下规范：</p>
-          <h2>允许的用途</h2>
-          <p>软件开发、依赖拉取、代码托管、技术文档查阅、云服务管理、企业内部协作等合法合规的业务用途。</p>
-          <h2>禁止的行为</h2>
-          <ul>
-            <li>违反所在地法律法规的任何活动。</li>
-            <li>规避第三方平台的安全机制、账号管理或使用限制，或违反第三方平台服务条款。</li>
-            <li>发送垃圾信息、网络攻击、扫描、传播恶意软件或侵犯他人知识产权。</li>
-            <li>转售、分享或公开你的接入凭据。</li>
-          </ul>
-          <h2>违规处理</h2>
-          <p>发现违规行为时，我们有权暂停或终止相关订阅，并视情况保留追究责任的权利。</p>
-        </>
-      ),
-    },
-  };
-  const d = doc ? docs[doc] : undefined;
-  if (!d) return <NotFound />;
+  const q = useSiteContent();
+  const f = useFill();
+  if (!doc || !DOCS.has(doc)) return <NotFound />;
+  const key = `legal.${doc}`;
+  const d = q.data?.content[key];
+  const meta = q.data?.meta[key];
   return (
     <section className="section" style={{ paddingTop: 56 }}>
       <div className="container narrow">
         <article className="prose">
-          <h1>{d.title}</h1>
-          <p className="small muted">最近更新：{UPDATED}</p>
-          <div style={{ margin: "20px 0 28px" }}>
-            <Callout tone="info">本文为服务上线前的条款文本，正式商用前将由法律顾问审阅定稿。</Callout>
-          </div>
-          {d.body}
+          {!d ? <><Skeleton h={36} w={200} /><Skeleton h={240} style={{ marginTop: 24 }} /></> : <>
+            <h1>{f(d.title)}</h1>
+            <p className="small muted">
+              最近更新：{meta?.published_at ? date(meta.published_at) : f(d.updated_label)}
+              {meta && meta.version > 0 && <span> · 第 {meta.version} 版</span>}
+            </p>
+            {d.notice && <div style={{ margin: "20px 0 28px" }}><Callout tone="info">{f(d.notice)}</Callout></div>}
+            <Markup text={f(d.body)} />
+          </>}
         </article>
       </div>
     </section>

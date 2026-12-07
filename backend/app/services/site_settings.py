@@ -1,5 +1,6 @@
 """Operator-editable business settings, stored in the `settings` table with typed defaults."""
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -61,6 +62,14 @@ class SiteConfig(BaseModel):
             raise ValueError("上线时间必须包含时区")
         return v
 
+    @field_validator("support_email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        v = v.strip()
+        if v and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", v):
+            raise ValueError("客服邮箱格式不正确")
+        return v
+
     @field_validator("reminder_days")
     @classmethod
     def _days(cls, v: list[int]) -> list[int]:
@@ -76,6 +85,7 @@ PROMO_KEYS = {"launch_at", "launch_promo_enabled", "launch_promo_plan_code", "la
 PUBLIC_KEYS = {
     "site_name", "site_tagline", "support_contacts", "support_hours", "support_email",
     "registration_open", "sales_open", "product_claims_verified", "refund_window_days", "maintenance_banner", "manual_payment_instructions",
+    "reminder_days",
 }
 
 
