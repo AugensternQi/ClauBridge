@@ -61,3 +61,15 @@ def test_production_refuses_simulated_modes():
         Settings(**base, payment_mode="mock", provisioner="mock").assert_production_ready()
     assert "PC_PAYMENT_MODE=manual" in str(e.value) and "PC_PROVISIONER=manual" in str(e.value)
     Settings(**base, payment_mode="manual", provisioner="manual").assert_production_ready()
+
+
+def test_sales_closed_refuses_orders_until_opened(customer, admin):
+    r = admin.patch("/api/admin/settings", json={"sales_open": False})
+    assert r.status_code == 200, r.text
+    assert customer.get("/api/public/config").json()["sales_open"] is False
+    plan_id = customer.get("/api/me/plans?renewal=false").json()["items"][0]["id"]
+    r = customer.post("/api/me/orders", json={"plan_id": plan_id, "subscription_id": None})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "sales_closed"
+
+    assert admin.patch("/api/admin/settings", json={"sales_open": True}).status_code == 200
+    assert customer.post("/api/me/orders", json={"plan_id": plan_id, "subscription_id": None}).status_code in (200, 201)

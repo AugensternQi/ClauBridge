@@ -8,10 +8,14 @@ import { date, yuan } from "../../lib/format";
 import { type PlansResponse, periodUnit } from "../../lib/pricing";
 import type { Order, Subscription } from "../../lib/types";
 import { PlanPrice, PriceTerms, PromoBanner } from "../../components/pricing";
+import { useConfig } from "../../components/brand";
 
 export default function Purchase() {
   const [sp] = useSearchParams();
   const nav = useNavigate();
+  const cfg = useConfig();
+  // Until the operator opens sales the server refuses orders; say so instead of offering a dead button.
+  const salesClosed = cfg.data ? !cfg.data.sales_open : false;
   const renewId = sp.get("renew") ? Number(sp.get("renew")) : null;
   // Quotes are personal (first-time eligibility) and differ for renewals; the server decides both.
   const plans = useQuery({
@@ -45,7 +49,7 @@ export default function Purchase() {
   }, [selected, s]);
 
   const submit = async () => {
-    if (!selected) return;
+    if (!selected || salesClosed) return;
     setBusy(true); setErr("");
     try {
       const r = await post<{ order: Order }>("/api/me/orders", { plan_id: selected.id, subscription_id: renewId }, { "Idempotency-Key": idem.current });
@@ -138,8 +142,9 @@ export default function Purchase() {
             {!renewId && plans.data && !plans.data.first_time_customer && selected?.intro_price_cents != null && (
               <p className="tiny muted">新用户首月价每个账号仅限一次，你的账号已享受过或已有付款记录，因此按常规价格计费。</p>
             )}
+            {salesClosed && <Callout tone="accent">ClauBridge 暂未开放购买，正式开售时间将另行公告。如有需要，可先联系客服咨询。</Callout>}
             {err && <Callout tone="danger">{err}</Callout>}
-            <Button variant="primary" size="lg" block loading={busy} onClick={submit} disabled={!selected}>确认下单</Button>
+            <Button variant="primary" size="lg" block loading={busy} onClick={submit} disabled={!selected || salesClosed}>{salesClosed ? "暂未开放购买" : "确认下单"}</Button>
             <p className="tiny muted">下单后请在支付窗口内完成支付，超时订单将自动关闭。下单即表示同意<Link to="/legal/terms" className="linkish" target="_blank">服务条款</Link>与<Link to="/legal/refund" className="linkish" target="_blank">退款政策</Link>。</p>
           </div>
         </div>

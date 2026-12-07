@@ -26,6 +26,9 @@ class SiteConfig(BaseModel):
     support_hours: str = Field("每日 10:00 – 22:00（北京时间）", max_length=60)
     support_email: str = Field("", max_length=120)
     registration_open: bool = True
+    # Commercial switch: when off, customers cannot place new or renewal orders (existing orders and
+    # subscriptions are unaffected). Production keeps it off until the operator opens sales.
+    sales_open: bool = True
     payment_window_minutes: int = Field(30, ge=5, le=1440)
     reminder_days: list[int] = [7, 3, 1]
     retention_days: int = Field(7, ge=0, le=90)
@@ -69,7 +72,7 @@ PROMO_KEYS = {"launch_at", "launch_promo_enabled", "launch_promo_plan_code", "la
 
 PUBLIC_KEYS = {
     "site_name", "site_tagline", "support_contacts", "support_hours", "support_email",
-    "registration_open", "refund_window_days", "maintenance_banner", "manual_payment_instructions",
+    "registration_open", "sales_open", "refund_window_days", "maintenance_banner", "manual_payment_instructions",
 }
 
 

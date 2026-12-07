@@ -321,7 +321,7 @@ function OutboxStatus({ m }: { m: any }) {
 
 /* ------------------------------------------------------------------ Settings */
 type Cfg = { site_name: string; site_tagline: string; support_contacts: { label: string; wechat: string }[]; support_hours: string; support_email: string;
-  registration_open: boolean; payment_window_minutes: number; reminder_days: number[]; retention_days: number; max_subscriptions_per_user: number;
+  registration_open: boolean; sales_open: boolean; payment_window_minutes: number; reminder_days: number[]; retention_days: number; max_subscriptions_per_user: number;
   refund_window_days: number; manual_payment_instructions: string; maintenance_banner: string };
 
 export function SiteSettings() {
@@ -396,6 +396,7 @@ export function SiteSettings() {
               <Field label="无理由退款期（天）" hint="显示在 FAQ 与退款政策中"><input className="input" type="number" min={0} max={30} value={f.refund_window_days} onChange={(e) => setF({ ...f, refund_window_days: Number(e.target.value) })} /></Field>
             </div>
             <label className="check"><input type="checkbox" checked={f.registration_open} onChange={(e) => setF({ ...f, registration_open: e.target.checked })} />开放新用户注册</label>
+            <label className="check"><input type="checkbox" checked={f.sales_open} onChange={(e) => setF({ ...f, sales_open: e.target.checked })} />开放购买（关闭时客户无法新购或续费，已有订单与订阅不受影响）</label>
             <Field label="对公转账说明" hint="展示在收银台"><textarea className="textarea" value={f.manual_payment_instructions} onChange={(e) => setF({ ...f, manual_payment_instructions: e.target.value })} maxLength={600} /></Field>
           </div>
         </div>

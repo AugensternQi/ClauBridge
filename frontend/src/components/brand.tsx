@@ -9,6 +9,7 @@ export type PublicConfig = {
   support_hours: string;
   support_email: string;
   registration_open: boolean;
+  sales_open: boolean;
   refund_window_days: number;
   maintenance_banner: string;
   manual_payment_instructions: string;

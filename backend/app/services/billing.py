@@ -42,6 +42,8 @@ def create_order(db: Session, user: User, plan_id: int, subscription_id: int | N
     """Returns (order, created). Re-submitting returns the existing open order instead of a duplicate."""
     if user.status != "active":
         raise AppError("账号不可用", "account_disabled", 403)
+    if not site_settings.load(db).sales_open:
+        raise AppError("暂未开放购买，正式开售时间将另行公告", "sales_closed", 403)
     db.execute(text("SELECT pg_advisory_xact_lock(1001, :uid)"), {"uid": user.id})
 
     if idempotency_key:
