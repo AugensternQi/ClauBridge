@@ -5,9 +5,9 @@ import { ICheck } from "../../components/icons";
 import { Button, Callout, ErrorState, LoadingBlock, PageHead, errMsg } from "../../components/ui";
 import { api, newIdempotencyKey, post } from "../../lib/api";
 import { date, yuan } from "../../lib/format";
-import { type PlansResponse, periodUnit } from "../../lib/pricing";
+import { type PlansResponse, type PublicPlan, groupByCategory, periodUnit } from "../../lib/pricing";
 import type { Order, Subscription } from "../../lib/types";
-import { PlanPrice, PriceTerms, PromoBanner } from "../../components/pricing";
+import { CampaignBanner, PlanPrice, PriceTerms, PromoBanner } from "../../components/pricing";
 import { useConfig } from "../../components/brand";
 
 export default function Purchase() {
@@ -69,16 +69,22 @@ export default function Purchase() {
       <PageHead
         crumb={renewId ? <><Link to={`/app/subscriptions/${renewId}`}>订阅详情</Link> / 续费</> : <><Link to="/app">概览</Link> / 购买</>}
         title={renewId ? "续费订阅" : "选择套餐"}
-        desc={renewId && s ? `为订阅 ${s.label || s.sub_no} 续费，可同时切换为其他方案。续费按常规价格计费。` : "所有方案权益一致，区别只在付款周期。"}
+        desc={renewId && s ? `为订阅 ${s.label || s.sub_no} 续费，可同时切换为其他方案。` : "选择产品与付款周期。价格由服务器计算，下单时锁定。"}
       />
       {!renewId && plans.data && plans.data.first_time_customer && (
         <PromoBanner promo={plans.data.promo} serverTime={plans.data.server_time} onEnd={() => plans.refetch()}
           introCents={items.find((p) => p.code === plans.data!.promo.plan_code)?.intro_price_cents ?? null}
           regularCents={items.find((p) => p.code === plans.data!.promo.plan_code)?.price_cents ?? null} />
       )}
+      {plans.data?.campaigns.map((c) => <CampaignBanner key={c.id} campaign={c} serverTime={plans.data!.server_time} onEnd={() => plans.refetch()} />)}
       <div className="grid" style={{ gridTemplateColumns: "minmax(0,1.4fr) minmax(280px,1fr)", gap: 24, alignItems: "start" }} id="purchase-grid">
         <div className="stack" role="radiogroup" aria-label="选择套餐">
-          {items.map((p) => {
+          {groupByCategory(items).map((g) => (
+            <div key={g.category?.id ?? "none"} className="stack">
+              {groupByCategory(items).length > 1 && g.category && (
+                <div style={{ marginTop: 6 }}><h3 style={{ fontSize: 15 }}>{g.category.name}</h3>{g.category.description && <p className="small muted">{g.category.description}</p>}</div>
+              )}
+              {g.plans.map((p: PublicPlan) => {
             const on = selected?.id === p.id;
             return (
               <button key={p.id} role="radio" aria-checked={on} onClick={() => setChosen(p.id)} className="card pad"
@@ -109,7 +115,9 @@ export default function Purchase() {
                 </ul>
               </button>
             );
-          })}
+              })}
+            </div>
+          ))}
         </div>
 
         <div className="card" style={{ position: "sticky", top: 84 }}>
@@ -136,8 +144,8 @@ export default function Purchase() {
               </div>
             )}
             {selected && <p className="price-terms" style={{ marginTop: 0 }}><PriceTerms plan={selected} /></p>}
-            {selected?.quote.price_type === "launch_promo" && (
-              <Callout tone="accent">上线限时价在下单时锁定，支付时限比普通订单更短（订单页会显示倒计时）。超时未支付需重新下单，届时按当时价格计费。</Callout>
+            {(selected?.quote.price_type === "launch_promo" || selected?.quote.price_type === "campaign") && (
+              <Callout tone="accent">{selected.quote.price_type === "campaign" ? "活动价" : "上线限时价"}在下单时锁定，支付时限比普通订单更短（订单页会显示倒计时）。超时未支付需重新下单，届时按当时价格计费。</Callout>
             )}
             {!renewId && plans.data && !plans.data.first_time_customer && selected?.intro_price_cents != null && (
               <p className="tiny muted">新用户首月价每个账号仅限一次，你的账号已享受过或已有付款记录，因此按常规价格计费。</p>

@@ -18,7 +18,7 @@ class SupportContact(BaseModel):
 
 class SiteConfig(BaseModel):
     site_name: str = Field("ClauBridge", min_length=1, max_length=40)
-    site_tagline: str = Field("为开发者与 AI 团队准备的稳定网络连接服务", max_length=80)
+    site_tagline: str = Field("独享实体 Mac mini，独立 macOS 环境", max_length=80)
     support_contacts: list[SupportContact] = [
         SupportContact(label="小助手 1", wechat="J_yanPig0927"),
         SupportContact(label="小助手 2", wechat="Augenstern_Qizy"),
@@ -29,6 +29,9 @@ class SiteConfig(BaseModel):
     # Commercial switch: when off, customers cannot place new or renewal orders (existing orders and
     # subscriptions are unaffected). Production keeps it off until the operator opens sales.
     sales_open: bool = True
+    # Homepage hardware claims (US location, dedicated device, own macOS, one device per customer) are
+    # shown as plain facts only after the owner confirms them; until then they are labelled as planned.
+    product_claims_verified: bool = False
     payment_window_minutes: int = Field(30, ge=5, le=1440)
     reminder_days: list[int] = [7, 3, 1]
     retention_days: int = Field(7, ge=0, le=90)
@@ -72,7 +75,7 @@ PROMO_KEYS = {"launch_at", "launch_promo_enabled", "launch_promo_plan_code", "la
 
 PUBLIC_KEYS = {
     "site_name", "site_tagline", "support_contacts", "support_hours", "support_email",
-    "registration_open", "sales_open", "refund_window_days", "maintenance_banner", "manual_payment_instructions",
+    "registration_open", "sales_open", "product_claims_verified", "refund_window_days", "maintenance_banner", "manual_payment_instructions",
 }
 
 

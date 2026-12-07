@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import client_ip
 from app.core.ratelimit import limiter
-from app.models import Announcement, Node, Plan, User
+from app.models import Announcement, Node, Plan, ProductCategory, User
 from app.models.base import utcnow
 from app.providers.payments import mock_provider
 from app.services import billing, health, pricing, site_settings
@@ -29,18 +29,31 @@ def public_config(db: Session = Depends(get_db)) -> dict:
 
 
 def plans_payload(db: Session, user: User | None, kind: str = "new") -> dict:
-    """Active plans with a server-side quote for `user` (None = a prospective first-time customer).
+    """Plans on sale, grouped by product category, each with a server-side quote for `user`
+    (None = a prospective first-time customer). Drafts and hidden categories are never included.
 
     The client only displays these numbers; the order endpoint re-quotes and locks the price itself.
     """
-    plans = db.scalars(select(Plan).where(Plan.is_active.is_(True)).order_by(Plan.sort_order, Plan.id)).all()
+    plans = db.scalars(
+        select(Plan).outerjoin(ProductCategory, Plan.category_id == ProductCategory.id)
+        .where(Plan.is_active.is_(True), Plan.is_draft.is_(False),
+               or_(Plan.category_id.is_(None), ProductCategory.is_visible.is_(True)))
+        .order_by(ProductCategory.sort_order.nulls_last(), Plan.sort_order, Plan.id)
+    ).all()
     cfg = site_settings.load(db)
     now = utcnow()
     first_time = True if user is None else pricing.is_first_time_customer(db, user)
-    quotes = {p.id: pricing.quote(db, user, p, kind, cfg, now, first_time=first_time) for p in plans}
-    monthly = next((p for p in plans if p.period_months == 1), None)
-    # The first-year comparison uses this viewer's real first-month price (launch offer, intro or regular).
-    compare = pricing.plan_comparison(list(plans), quotes[monthly.id].amount_cents if monthly else None)
+    promotions = pricing.active_promotions(db, now)
+    quotes = {p.id: pricing.quote(db, user, p, kind, cfg, now, first_time=first_time, promotions=promotions)
+              for p in plans}
+    # Savings comparisons only between plans of the same product category.
+    compare: dict[int, dict] = {}
+    groups: dict[int | None, list[Plan]] = {}
+    for p in plans:
+        groups.setdefault(p.category_id, []).append(p)
+    for group in groups.values():
+        monthly = next((p for p in group if p.period_months == 1), None)
+        compare.update(pricing.plan_comparison(group, quotes[monthly.id].amount_cents if monthly else None))
     items = []
     for p in plans:
         it = S.plan(p)
@@ -48,7 +61,15 @@ def plans_payload(db: Session, user: User | None, kind: str = "new") -> dict:
         if p.id in compare:
             it["compare"] = compare[p.id]
         items.append(it)
-    return {"items": items, "promo": pricing.promo_state(cfg, now).public(), "server_time": now.isoformat(),
+    cats = {p.category.id: S.category(p.category) for p in plans if p.category is not None}
+    on_sale = {p.id for p in plans}
+    campaigns = [{"id": c.id, "name": c.name, "description": c.description, "ends_at": S.iso(c.ends_at),
+                  "show_countdown": c.show_countdown and c.ends_at is not None,
+                  "plan_ids": [i.plan_id for i in c.items if i.plan_id in on_sale]}
+                 for c in promotions]
+    return {"items": items, "categories": list(cats.values()),
+            "campaigns": [c for c in campaigns if c["plan_ids"]],
+            "promo": pricing.promo_state(cfg, now).public(), "server_time": now.isoformat(),
             "first_time_customer": first_time, "kind": kind}
 
 

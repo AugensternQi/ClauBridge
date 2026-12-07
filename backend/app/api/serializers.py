@@ -23,7 +23,14 @@ def plan(p: Plan) -> dict:
             "price_cents": p.price_cents, "intro_price_cents": p.intro_price_cents,
             "currency": p.currency, "features": p.features or [],
             "is_active": p.is_active, "is_featured": p.is_featured, "sort_order": p.sort_order,
+            "is_draft": p.is_draft, "description": p.description, "fulfillment": p.fulfillment,
+            "category": category(p.category) if p.category else None,
             "monthly_equivalent_cents": round(p.price_cents / p.period_months)}
+
+
+def category(c) -> dict:
+    return {"id": c.id, "code": c.code, "name": c.name, "description": c.description,
+            "is_visible": c.is_visible, "sort_order": c.sort_order}
 
 
 def user_self(u: User) -> dict:

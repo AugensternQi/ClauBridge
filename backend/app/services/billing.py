@@ -10,12 +10,12 @@ Concurrency & idempotency
 
 from datetime import timedelta
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, Conflict, InvalidTransition, NotFound
-from app.models import Order, Payment, Plan, Refund, Subscription, User
+from app.models import Order, Payment, Plan, Promotion, Refund, Subscription, User
 from app.models.base import utcnow
 from app.providers.payments import PaymentEvent, refund_provider_for
 from app.services import audit, pricing, site_settings
@@ -34,6 +34,8 @@ def plan_snapshot(plan: Plan, q: "pricing.Quote | None" = None) -> dict:
         # What was charged and why, plus what renewals will cost -- frozen at order time.
         snap.update(charged_cents=q.amount_cents, price_type=q.price_type,
                     regular_price_cents=q.regular_price_cents, intro_price_cents=q.intro_price_cents)
+        if q.promotion_id is not None:
+            snap.update(promotion_id=q.promotion_id, promotion_name=q.promotion_name)
     return snap
 
 
@@ -54,7 +56,8 @@ def create_order(db: Session, user: User, plan_id: int, subscription_id: int | N
             return existing, False
 
     plan = db.get(Plan, plan_id)
-    if not plan or not plan.is_active:
+    # Drafts are never active (DB constraint); a hidden category takes its products off sale too.
+    if not plan or not plan.is_active or plan.is_draft or (plan.category is not None and not plan.category.is_visible):
         raise AppError("所选套餐不存在或已下架", "plan_unavailable")
 
     cfg = site_settings.load(db)
@@ -88,10 +91,12 @@ def create_order(db: Session, user: User, plan_id: int, subscription_id: int | N
                      {"order_no": open_order.order_no, "old_amount_cents": open_order.amount_cents,
                       "new_amount_cents": q.amount_cents}, ip)
 
-    if q.price_type != "regular":
-        # Only one discounted order may be open at a time, so a first-time discount can't be taken twice.
+    if q.first_time_only:
+        # Only one first-time-discount order may be open at a time, so it can't be taken twice.
         for other in db.scalars(select(Order).where(
-                Order.user_id == user.id, Order.status == "pending", Order.price_type != "regular",
+                Order.user_id == user.id, Order.status == "pending",
+                or_(Order.price_type.in_(("intro", "launch_promo")),
+                    Order.promotion_id.in_(select(Promotion.id).where(Promotion.new_customers_only.is_(True)))),
                 Order.id != (open_order.id if open_order else -1)).with_for_update()):
             other.status, other.cancelled_at = "cancelled", now
             audit.record(db, user, "order.superseded", "order", other.id, {"order_no": other.order_no}, ip)
@@ -100,7 +105,7 @@ def create_order(db: Session, user: User, plan_id: int, subscription_id: int | N
         order_no=human_no("PC", now), user_id=user.id, plan_id=plan.id, subscription_id=subscription_id, kind=kind,
         status="pending", amount_cents=q.amount_cents, price_type=q.price_type, currency=plan.currency,
         period_months=plan.period_months, plan_snapshot=plan_snapshot(plan, q), idempotency_key=idempotency_key,
-        expires_at=pricing.payment_deadline(q, cfg, now), is_demo=user.is_demo,
+        expires_at=pricing.payment_deadline(q, cfg, now), is_demo=user.is_demo, promotion_id=q.promotion_id,
     )
     db.add(order)
     db.flush()

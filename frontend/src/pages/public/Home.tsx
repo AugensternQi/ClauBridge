@@ -1,15 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useConfig } from "../../components/brand";
-import {
-  IBell, IBuilding, ICheck, IChat, IClock, IEye, IKey, ILayers, IPlus, IPulse, IShield, ISpark, ITag, IUser, IUsers, IWechat,
-} from "../../components/icons";
+import { IChat, ICheck, IClock, IEye, IKey, IPlus, IShield, IUsers, IWechat } from "../../components/icons";
 import { CopyChip, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { yuan } from "../../lib/format";
-import { type PlansResponse, splitHMS, useCountdown } from "../../lib/pricing";
-import { PlanPrice, PriceTerms, PromoBanner } from "../../components/pricing";
+import { type PlansResponse, type PublicPlan, groupByCategory, splitHMS, useCountdown } from "../../lib/pricing";
+import { CampaignBanner, PlanPrice, PriceTerms, PromoBanner } from "../../components/pricing";
 
 export type { PublicPlan } from "../../lib/pricing";
 
@@ -17,12 +15,17 @@ export function usePlans() {
   return useQuery({ queryKey: ["public-plans"], queryFn: () => api<PlansResponse>("/api/public/plans"), staleTime: 60_000 });
 }
 
+/** The four hardware claims are shown as facts only after the owner marks them verified in settings. */
+function useClaimsVerified() {
+  return useConfig().data?.product_claims_verified ?? false;
+}
+
 export default function Home() {
   return (
     <>
       <Hero />
-      <Audience />
-      <Value />
+      <Facts />
+      <Compare />
       <HowItWorks />
       <Pricing />
       <Commitments />
@@ -32,135 +35,96 @@ export default function Home() {
   );
 }
 
+/* ------------------------------------------------------------------ Hero */
+
 function Hero() {
   const { user } = useAuth();
+  const verified = useClaimsVerified();
   return (
-    <section className="hero">
-      <div className="container" style={{ display: "grid", gridTemplateColumns: "minmax(0,1.15fr) minmax(0,0.85fr)", gap: 48, alignItems: "center" }}>
-        <div>
+    <section className="hero hero-product">
+      <div className="container hero-grid">
+        <div className="hero-copy">
           <LaunchChip />
-          <div className="eyebrow">为开发者与 AI 团队打造</div>
-          <h1>让每一次连接，<br />都<em>稳定</em>而从容。</h1>
+          {!verified && <span className="plan-note">产品规划中 · 具体规格以正式开售公告为准</span>}
+          <div className="eyebrow">独享实体设备 · 美国机房</div>
+          <h1>一台只属于你的<br /><em>Mac mini</em>。</h1>
           <p className="lede">
-            订阅制的专属网络连接服务：价格透明、开通自助、状态可见。到期之前提醒你，遇到问题有真人跟进——把精力留给真正重要的工作。
+            ClauBridge 为每位客户在美国机房单独配置一台实体 Mac mini。你通过远程连接使用一套完整、独立的 macOS 环境，硬件不与任何人共用。
           </p>
-          <div className="row wrap" style={{ marginTop: 34, ["--gap" as any]: "12px" }}>
-            <Link to={user ? "/app/purchase" : "/register"} className="btn primary lg">申请开通</Link>
-            <Link to="/#pricing" className="btn secondary lg">查看定价</Link>
+          <div className="row wrap hero-cta">
+            <Link to={user ? "/app/purchase" : "/register"} className="btn primary lg">{user ? "查看可选配置" : "注册账号"}</Link>
+            <Link to="/#compare" className="btn secondary lg">了解独享的区别</Link>
           </div>
-          <p className="small muted" style={{ marginTop: 18 }}>月付 / 年付自由选择 · 付款确认后开通 · 支持企业抬头收据</p>
+          <p className="small muted hero-meta">人民币计价 · 付款确认后由专人交付 · 支持企业对公付款</p>
         </div>
-        <HeroArt />
+        <MacMiniVisual />
       </div>
-      <style>{`@media (max-width: 860px){ .hero .container{ grid-template-columns: 1fr !important; } .hero-art{ display:none; } }`}</style>
     </section>
   );
 }
 
-/** Decorative only — no data, no claims. */
-function HeroArt() {
+/**
+ * Original illustration of a compact desktop computer in the Mac mini form factor (no Apple artwork or logo).
+ * Decorative only: it carries no claims, so it is hidden from assistive technology.
+ */
+function MacMiniVisual() {
   return (
-    <div className="hero-art" aria-hidden="true" style={{ position: "relative" }}>
-      <svg viewBox="0 0 420 420" style={{ width: "100%", height: "auto" }}>
+    <div className="device-visual" aria-hidden="true">
+      <svg viewBox="40 70 480 320" role="presentation">
         <defs>
-          <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#c15f3c" stopOpacity="0.18" />
+          <radialGradient id="dv-glow" cx="50%" cy="46%" r="52%">
+            <stop offset="0%" stopColor="#c15f3c" stopOpacity="0.16" />
+            <stop offset="60%" stopColor="#c15f3c" stopOpacity="0.05" />
             <stop offset="100%" stopColor="#c15f3c" stopOpacity="0" />
           </radialGradient>
+          <linearGradient id="dv-top" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#fbfaf7" />
+            <stop offset="50%" stopColor="#e9e5de" />
+            <stop offset="100%" stopColor="#cfc9bf" />
+          </linearGradient>
+          <linearGradient id="dv-front" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#d2cdc5" />
+            <stop offset="55%" stopColor="#bdb7ad" />
+            <stop offset="100%" stopColor="#a49e94" />
+          </linearGradient>
+          <linearGradient id="dv-sheen" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
+            <stop offset="45%" stopColor="#ffffff" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+          </linearGradient>
+          <radialGradient id="dv-led" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fffdf6" />
+            <stop offset="100%" stopColor="#fffdf6" stopOpacity="0" />
+          </radialGradient>
+          <filter id="dv-blur" x="-20%" y="-200%" width="140%" height="500%"><feGaussianBlur stdDeviation="12" /></filter>
         </defs>
-        <circle cx="210" cy="210" r="200" fill="url(#glow)" />
-        {[170, 135, 100, 65].map((r, i) => (
-          <circle key={r} cx="210" cy="210" r={r} fill="none" stroke="#d7cfbf" strokeWidth="1" strokeDasharray={i % 2 ? "2 6" : undefined} />
+
+        <circle cx="280" cy="210" r="205" fill="url(#dv-glow)" />
+        {[170, 128].map((r, i) => (
+          <circle key={r} cx="280" cy="210" r={r} fill="none" stroke="#d7cfbf" strokeWidth="1" strokeDasharray={i ? "2 7" : undefined} opacity="0.8" />
         ))}
-        {[-60, -25, 10, 45].map((a, i) => (
-          <ellipse key={a} cx="210" cy="210" rx={170} ry={58 + i * 22} fill="none" stroke="#c15f3c" strokeOpacity={0.18 + i * 0.12} strokeWidth="1.2"
-            transform={`rotate(${a} 210 210)`} />
-        ))}
-        <path d="M70 290 C 140 150, 280 150, 350 130" fill="none" stroke="#c15f3c" strokeWidth="2.2" strokeLinecap="round" />
-        {[[70, 290], [350, 130], [210, 182]].map(([x, y], i) => (
-          <g key={i}>
-            <circle cx={x} cy={y} r="12" fill="#fffdf9" stroke="#c15f3c" strokeWidth="1.5" />
-            <circle cx={x} cy={y} r="4.5" fill="#c15f3c" />
-          </g>
-        ))}
-        <circle cx="210" cy="210" r="3" fill="#1f1e1b" />
+
+        {/* contact shadow */}
+        <ellipse cx="280" cy="350" rx="196" ry="16" fill="#1f1e1b" opacity="0.22" filter="url(#dv-blur)" />
+        <ellipse cx="280" cy="344" rx="160" ry="5" fill="#1f1e1b" opacity="0.16" />
+
+        {/* front face */}
+        <path d="M110 252 C110 258 115 262 128 262 H432 C445 262 450 258 450 252 V316 C450 333 438 344 420 344 H140 C122 344 110 333 110 316 Z" fill="url(#dv-front)" stroke="#9c968c" strokeOpacity="0.5" strokeWidth="0.8" />
+        {/* top face (in perspective) */}
+        <path d="M182 150 H378 C394 150 403 157 410 168 L446 238 C454 253 447 262 431 262 H129 C113 262 106 253 114 238 L150 168 C157 157 166 150 182 150 Z" fill="url(#dv-top)" stroke="#c4bdb2" strokeWidth="0.8" />
+        <path d="M150 168 C157 157 166 150 182 150 H378 C394 150 403 157 410 168" fill="none" stroke="#ffffff" strokeOpacity="0.9" strokeWidth="1.2" />
+        <path d="M118 261 H442" stroke="#fbfaf7" strokeOpacity="0.85" strokeWidth="1.4" />
+        <path d="M150 196 H410" stroke="url(#dv-sheen)" strokeWidth="38" opacity="0.35" />
+
+        {/* front details: status light, two ports, audio jack */}
+        <circle cx="152" cy="304" r="9" fill="url(#dv-led)" opacity="0.9" />
+        <circle cx="152" cy="304" r="2.4" fill="#fffdf6" />
+        <rect x="178" y="301" width="15" height="6" rx="3" fill="#6d6962" />
+        <rect x="201" y="301" width="15" height="6" rx="3" fill="#6d6962" />
+        <circle cx="230" cy="304" r="3.2" fill="#6d6962" />
+        <path d="M128 342 H432" stroke="#8f8a81" strokeOpacity="0.35" strokeWidth="1" />
       </svg>
     </div>
-  );
-}
-
-const AUDIENCE = [
-  { icon: <IUser />, title: "独立开发者", body: "拉取依赖、同步代码、查阅文档时少一些等待，多一些专注。" },
-  { icon: <ISpark />, title: "AI 创业团队", body: "模型调试、数据处理和云端协作需要稳定的网络环境，按月起步、随业务调整。" },
-  { icon: <ILayers />, title: "软件开发公司", body: "多个项目、多位成员，一个账号可管理多个订阅，用途与到期时间一目了然。" },
-  { icon: <IBuilding />, title: "企业技术团队", body: "支持对公转账与企业抬头收据，统一采购、集中管理，流程清晰可追溯。" },
-];
-
-function Audience() {
-  return (
-    <section className="section tight" style={{ paddingTop: 24 }}>
-      <div className="container">
-        <div className="grid c4">
-          {AUDIENCE.map((a) => (
-            <div key={a.title} className="stack" style={{ ["--gap" as any]: "10px" }}>
-              <div className="row" style={{ ["--gap" as any]: "10px", color: "var(--accent)" }}>{a.icon}<h3 style={{ fontSize: 16, color: "var(--ink)" }}>{a.title}</h3></div>
-              <p className="subtle small" style={{ lineHeight: 1.75 }}>{a.body}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-const VALUES = [
-  { icon: <ITag size={19} />, title: "价格清楚，没有隐藏费用", body: "月付与年付两种方案，金额以下单时为准，后台改价不影响已创建的订单。" },
-  { icon: <IKey size={19} />, title: "开通、续费全部自助", body: "下单、支付、查看接入配置、重置凭据、续费，都可以在客户中心独立完成。" },
-  { icon: <IPulse size={19} />, title: "服务状态公开可见", body: "节点健康与维护公告实时展示在状态页，有问题我们先说，而不是等你来问。" },
-  { icon: <IBell size={19} />, title: "到期前提醒，不会突然中断", body: "到期前 7 / 3 / 1 天站内信与邮件提醒；到期后保留配置一段时间，续费即可恢复。" },
-  { icon: <IChat size={19} />, title: "真人客服，有问必答", body: "工单与微信双渠道，问题与回复完整留档，跨班次交接也不丢上下文。" },
-  { icon: <IShield size={19} />, title: "只收集必要的信息", body: "我们从不索要你在任何第三方平台的账号密码或登录凭证，接入凭据加密存储。" },
-];
-
-function Value() {
-  return (
-    <section className="section alt" id="value">
-      <div className="container">
-        <div className="section-head">
-          <div className="eyebrow">为什么选择我们</div>
-          <h2>一项被认真运营的技术服务</h2>
-          <p>我们把你在意的事情做成默认：清楚的账单、可预期的到期、透明的状态，以及随时能找到的人。</p>
-        </div>
-        <div className="grid c3">
-          {VALUES.map((v) => (
-            <div key={v.title} className="feature">
-              <div className="f-icon">{v.icon}</div>
-              <h3>{v.title}</h3>
-              <p>{v.body}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function HowItWorks() {
-  return (
-    <section className="section">
-      <div className="container">
-        <div className="section-head">
-          <div className="eyebrow">开通流程</div>
-          <h2>四步开始使用</h2>
-        </div>
-        <div className="steps">
-          <div className="step"><h4>注册账号</h4><p>选择个人或企业账号，一分钟完成。</p></div>
-          <div className="step"><h4>选择套餐</h4><p>月付灵活起步，年付更省心。</p></div>
-          <div className="step"><h4>完成支付</h4><p>在线支付即时确认；对公转账由客服核对后确认。</p></div>
-          <div className="step"><h4>确认开通</h4><p>付款确认后为你开通服务，开通进度与接入配置都在客户中心查看。</p></div>
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -181,70 +145,196 @@ function LaunchChip() {
   );
 }
 
-function Pricing() {
-  const { data, isLoading, refetch } = usePlans();
-  const { user } = useAuth();
-  const plans = data?.items ?? [];
-  const promoPlan = plans.find((p) => p.code === data?.promo.plan_code);
+/* ------------------------------------------------------------------ Facts */
+
+const FACTS = [
+  { k: "US", t: "美国机房", b: "设备部署在美国本土的数据中心，由我们负责上架、供电与网络接入。" },
+  { k: "1:1", t: "独享实体设备", b: "一台真实的 Mac mini，而不是从共享服务器上切分出来的虚拟机。" },
+  { k: "macOS", t: "独立 macOS 环境", b: "系统与存储只属于你，可按自己的需要安装应用和开发工具。" },
+  { k: "×1", t: "一客一机", b: "每台设备在同一时间只分配给一位客户，不在客户之间共用。" },
+];
+
+function Facts() {
+  const verified = useClaimsVerified();
   return (
-    <section className="section alt" id="pricing">
+    <section className="section tight" id="product">
       <div className="container">
-        <div className="section-head" style={{ textAlign: "center", margin: "0 auto 40px" }}>
-          <div className="eyebrow">定价</div>
-          <h2>简单、透明的两种方案</h2>
-          <p>所有方案权益一致，区别只在付款周期。首月价格仅适用于新用户的第一个月，之后按常规价格续费。</p>
-        </div>
-        {data && (
-          <PromoBanner promo={data.promo} serverTime={data.server_time} onEnd={() => refetch()}
-            introCents={promoPlan?.intro_price_cents ?? null} regularCents={promoPlan?.price_cents ?? null} />
-        )}
-        <div className="grid c2" style={{ maxWidth: 860, margin: "0 auto", ["--gap" as any]: "24px" }}>
-          {isLoading && [0, 1].map((i) => <div key={i} className="price-card"><Skeleton h={22} w={80} /><Skeleton h={46} w={180} style={{ marginTop: 20 }} /><Skeleton h={120} style={{ marginTop: 24 }} /></div>)}
-          {plans.map((p) => (
-            <div key={p.id} className={`price-card ${p.is_featured ? "featured" : ""}`}>
-              {p.compare && p.compare.saving_cents > 0 && (
-                <span className="ribbon badge accent" style={{ height: 26, padding: "0 12px" }}>比常规月付省 {yuan(p.compare.saving_cents)} / 年</span>
-              )}
-              <div className="row between">
-                <h3 style={{ fontSize: 19 }}>{p.name}</h3>
-                {p.tagline && <span className="small muted">{p.tagline}</span>}
-              </div>
-              <div style={{ marginTop: 22, minHeight: 84 }}>
-                <PlanPrice plan={p} />
-              </div>
-              <p className="small muted" style={{ marginTop: 10, minHeight: 44, lineHeight: 1.7 }}>
-                {p.period_months > 1 && p.compare
-                  ? <>折合 {yuan(p.monthly_equivalent_cents, { decimals: true })} / 月 · 按常规月付价 {yuan(p.compare.monthly_regular_cents)} × {p.period_months} 计约 {p.compare.zhe} 折。新用户首年也可省 {yuan(p.compare.first_period_saving_cents)}。</>
-                  : <PriceTerms plan={p} />}
-              </p>
-              <ul>
-                {p.features.map((f) => <li key={f}><ICheck size={15} />{f}</li>)}
-              </ul>
-              <Link to={user ? `/app/purchase?plan=${p.code}` : `/register?plan=${p.code}`} className={`btn ${p.is_featured ? "primary" : "secondary"} lg block`}>
-                选择{p.name}
-              </Link>
+        <div className="fact-grid">
+          {FACTS.map((f) => (
+            <div key={f.t} className="fact">
+              <div className="fact-k num">{f.k}</div>
+              <h3>{f.t}</h3>
+              <p>{f.b}</p>
             </div>
           ))}
         </div>
-        <p className="small muted" style={{ textAlign: "center", marginTop: 26 }}>
-          价格以人民币计。首月价与上线限时价仅限新用户首次购买，每个账号限一次；实际金额以下单时锁定的价格为准。需要多个订阅或定制方案？<Link to="/#contact" className="linkish">联系我们</Link>
+        {!verified && <p className="tiny muted" style={{ marginTop: 18 }}>以上为产品规划，正式规格（包括机房位置与设备型号）以开售公告及订单页说明为准。</p>}
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ Comparison */
+
+const COMPARE: [string, string, string][] = [
+  ["硬件归属", "多位用户共用同一台物理服务器，通过虚拟化分配资源。", "整台设备只分配给一位客户，不与他人共用。"],
+  ["计算资源", "CPU、内存与磁盘读写和同机其他用户共享，性能可能随他人负载波动。", "设备的全部算力供你使用，不存在同机用户争用。"],
+  ["操作系统", "通常是 Linux 虚拟机或容器，按统一镜像提供。", "完整的 macOS 系统，可按需安装应用与开发工具。"],
+  ["数据隔离", "依靠虚拟化层做逻辑隔离，底层存储与他人共用。", "物理层面隔离，设备上的存储只保存你的数据。"],
+  ["适合场景", "弹性扩缩、短期任务、以成本为先的 Linux 负载。", "需要 macOS、长期稳定的工作环境、重视资源隔离。"],
+  ["成本", "通常更低，可按小时或用量计费。", "更高：整台硬件为你一人保留。"],
+];
+
+function Compare() {
+  return (
+    <section className="section alt" id="compare">
+      <div className="container">
+        <div className="section-head">
+          <div className="eyebrow">共享与独享</div>
+          <h2>共享基础设施与独享物理硬件，<br />区别在哪里</h2>
+          <p>两种方式各有适合的场景。下面是事实层面的差异，帮助你判断哪一种更符合你的需要。</p>
+        </div>
+        <div className="compare" role="table" aria-label="共享基础设施与独享物理硬件对比">
+          <div className="compare-row compare-head" role="row">
+            <span role="columnheader" />
+            <span role="columnheader">共享基础设施<small>云服务器 / 虚拟主机</small></span>
+            <span role="columnheader" className="is-ours">独享物理硬件<small>ClauBridge</small></span>
+          </div>
+          {COMPARE.map(([dim, shared, ours]) => (
+            <div key={dim} className="compare-row" role="row">
+              <span role="rowheader" className="compare-dim">{dim}</span>
+              <span role="cell" data-label="共享基础设施">{shared}</span>
+              <span role="cell" data-label="独享物理硬件" className="is-ours">{ours}</span>
+            </div>
+          ))}
+        </div>
+        <p className="small muted compare-note">
+          独享硬件解决的是资源与运行环境的隔离问题。它不改变任何第三方平台的规则：我们不对 IP 信誉、第三方平台的账号状态，或任何第三方服务的可用性作出保证。
         </p>
       </div>
     </section>
   );
 }
 
+/* ------------------------------------------------------------------ How it works */
+
+function HowItWorks() {
+  return (
+    <section className="section">
+      <div className="container">
+        <div className="section-head">
+          <div className="eyebrow">开通流程</div>
+          <h2>从下单到使用</h2>
+        </div>
+        <div className="steps">
+          <div className="step"><h4>注册账号</h4><p>选择个人或企业账号，验证邮箱即可完成。</p></div>
+          <div className="step"><h4>选择配置</h4><p>按需选择产品与付款周期，价格在下单时锁定。</p></div>
+          <div className="step"><h4>完成付款</h4><p>对公转账由客服核对到账后确认订单。</p></div>
+          <div className="step"><h4>交付设备</h4><p>专人为你准备设备并录入远程接入信息，进度在客户中心可查。</p></div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ Pricing */
+
+function Pricing() {
+  const { data, isLoading, refetch } = usePlans();
+  const cfg = useConfig().data;
+  const plans = data?.items ?? [];
+  const groups = groupByCategory(plans);
+  const promoPlan = plans.find((p) => p.code === data?.promo.plan_code);
+  return (
+    <section className="section alt" id="pricing">
+      <div className="container">
+        <div className="section-head" style={{ textAlign: "center", margin: "0 auto 40px" }}>
+          <div className="eyebrow">定价</div>
+          <h2>价格透明，下单时锁定</h2>
+          <p>价格以人民币计。实际金额由服务器计算，并在下单时锁定；之后改价不影响已创建的订单。</p>
+        </div>
+        {cfg && !cfg.sales_open && (
+          <div className="sales-note">ClauBridge 暂未开放购买，正式开售时间将另行公告。如需提前了解，欢迎<Link to="/#contact" className="linkish">联系我们</Link>。</div>
+        )}
+        {data && (
+          <PromoBanner promo={data.promo} serverTime={data.server_time} onEnd={() => refetch()}
+            introCents={promoPlan?.intro_price_cents ?? null} regularCents={promoPlan?.price_cents ?? null} />
+        )}
+        {data?.campaigns.map((c) => <CampaignBanner key={c.id} campaign={c} serverTime={data.server_time} onEnd={() => refetch()} />)}
+        {isLoading && (
+          <div className="grid c2 price-grid">
+            {[0, 1].map((i) => <div key={i} className="price-card"><Skeleton h={22} w={80} /><Skeleton h={46} w={180} style={{ marginTop: 20 }} /><Skeleton h={120} style={{ marginTop: 24 }} /></div>)}
+          </div>
+        )}
+        {groups.map((g) => (
+          <div key={g.category?.id ?? "none"} className="price-group">
+            {g.category && (
+              <div className="price-group-head">
+                <h3>{g.category.name}</h3>
+                {g.category.description && <p className="small muted">{g.category.description}</p>}
+              </div>
+            )}
+            <div className={`grid ${g.plans.length >= 3 ? "c3" : "c2"} price-grid`}>
+              {g.plans.map((p) => <PriceCard key={p.id} p={p} salesOpen={cfg?.sales_open ?? true} />)}
+            </div>
+          </div>
+        ))}
+        {data && plans.length === 0 && <p className="small muted" style={{ textAlign: "center" }}>产品与价格将在正式开售时公布。</p>}
+        <p className="small muted" style={{ textAlign: "center", marginTop: 26 }}>
+          首月价、上线限时价与活动价以页面标注的条件为准，实际金额以下单时锁定的价格为准。需要多台设备或定制方案？<Link to="/#contact" className="linkish">联系我们</Link>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function PriceCard({ p, salesOpen }: { p: PublicPlan; salesOpen: boolean }) {
+  const { user } = useAuth();
+  return (
+    <div className={`price-card ${p.is_featured ? "featured" : ""}`}>
+      {p.compare && p.compare.saving_cents > 0 && (
+        <span className="ribbon badge accent" style={{ height: 26, padding: "0 12px" }}>比常规月付省 {yuan(p.compare.saving_cents)} / 年</span>
+      )}
+      <div className="row between">
+        <h3 style={{ fontSize: 19 }}>{p.name}</h3>
+        {p.tagline && <span className="small muted">{p.tagline}</span>}
+      </div>
+      <div style={{ marginTop: 22, minHeight: 84 }}>
+        <PlanPrice plan={p} />
+      </div>
+      <p className="small muted" style={{ marginTop: 10, minHeight: 44, lineHeight: 1.7 }}>
+        {p.period_months > 1 && p.compare
+          ? <>折合 {yuan(p.monthly_equivalent_cents, { decimals: true })} / 月 · 按常规月付价 {yuan(p.compare.monthly_regular_cents)} × {p.period_months} 计约 {p.compare.zhe} 折。</>
+          : <PriceTerms plan={p} />}
+      </p>
+      {p.description && <p className="small subtle" style={{ marginTop: 10, lineHeight: 1.75 }}>{p.description}</p>}
+      <ul>
+        {p.features.map((f) => <li key={f}><ICheck size={15} />{f}</li>)}
+      </ul>
+      {salesOpen ? (
+        <Link to={user ? `/app/purchase?plan=${p.code}` : `/register?plan=${p.code}`} className={`btn ${p.is_featured ? "primary" : "secondary"} lg block`}>
+          选择{p.name}
+        </Link>
+      ) : (
+        <span className="btn secondary lg block" aria-disabled="true" style={{ cursor: "default", opacity: 0.6 }}>暂未开放购买</span>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Commitments */
+
 function Commitments() {
   const items = [
-    { icon: <IEye />, t: "不夸大", b: "不编造用户评价、使用数据或合作背书。你在这里看到的数字都来自真实记录。" },
-    { icon: <IShield />, t: "不越界", b: "我们不对任何第三方平台的账号状态或风控策略作出保证，也不提供规避平台规则的功能。" },
-    { icon: <ILock />, t: "不多拿", b: "只收集提供服务所必需的信息；不会索要你在其他平台的密码、Cookie 或登录凭证。" },
-    { icon: <IClock />, t: "不失联", b: "服务异常会在状态页和站内通知同步，工单全程留档，响应进度随时可查。" },
+    { icon: <IEye />, t: "不夸大", b: "不编造用户评价、使用数据或合作背书。页面上的规格只写已经核实、能够兑现的内容。" },
+    { icon: <IShield />, t: "不越界", b: "我们不对第三方平台的账号状态、风控策略或服务可用性作出保证，也不提供规避平台规则的功能。" },
+    { icon: <IKey />, t: "不多拿", b: "只收集提供服务所必需的信息；不会索要你在其他平台的密码、Cookie 或登录凭证。" },
+    { icon: <IClock />, t: "不失联", b: "服务异常会在状态页和站内通知同步，工单全程留档，处理进度随时可查。" },
   ];
   return (
     <section className="section">
       <div className="container">
-        <div className="grid" id="commit-grid" style={{ gridTemplateColumns: "minmax(0,0.9fr) minmax(0,1.1fr)", gap: 56, alignItems: "start" }}>
+        <div className="grid commit-grid">
           <div className="section-head" style={{ marginBottom: 0 }}>
             <div className="eyebrow">我们的承诺</div>
             <h2>信任来自克制，<br />而不是口号</h2>
@@ -262,29 +352,29 @@ function Commitments() {
           </div>
         </div>
       </div>
-      <style>{`@media (max-width: 860px){ #commit-grid{ grid-template-columns:minmax(0,1fr) !important; } }`}</style>
     </section>
   );
 }
 
-function ILock() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>;
-}
+/* ------------------------------------------------------------------ FAQ */
 
 function Faq() {
   const { data } = useConfig();
+  const verified = data?.product_claims_verified ?? false;
   const days = data?.refund_window_days ?? 3;
   const faqs: [string, string][] = [
-    ["如何开通服务？", "注册账号后在客户中心选择套餐并下单，按页面提示完成付款。客服核对到账后确认订单并为你开通服务，开通完成会通过站内通知和邮件告诉你，接入配置在订阅详情页查看。"],
+    ["ClauBridge 提供的是什么？", "一台位于美国机房、只分配给你一个人的实体 Mac mini。你通过远程连接使用它上面完整、独立的 macOS 环境。"
+      + (verified ? "" : "（当前为产品规划，正式规格以开售公告为准。）")],
+    ["它和云服务器有什么不同？", "云服务器通常是在共享的物理服务器上切分出来的虚拟机，资源与他人共用；ClauBridge 的每台设备是一台独立的实体电脑，只供你使用。代价是成本更高，详见上方的对比。"],
+    ["付款后如何交付？", "付款确认后，工作人员会为你准备设备、完成初始化，并在客户中心的订阅详情中录入远程接入信息。交付完成会通过站内通知和邮件告诉你。"],
     ["支持哪些付款方式？", data?.payment_mode === "mock"
       ? "当前站点处于模拟环境，在线支付为模拟流程，不会产生真实扣款。"
-      : "目前支持对公转账（银行转账）：下单后按订单页的收款信息付款，客服核对到账后确认订单。在线支付暂未开放，开放后会在本页更新。"],
-    ["订阅到期后会怎样？", "到期前 7 / 3 / 1 天我们会通过站内通知和邮件提醒你。到期后服务暂停，但会保留你的配置一段时间；在保留期内续费可立即恢复，无需重新配置。"],
+      : "目前支持对公转账（银行转账）：下单后按订单页的收款信息付款，客服核对到账后确认订单。在线支付暂未开放。"],
+    ["订阅到期后会怎样？", "到期前 7 / 3 / 1 天我们会通过站内通知和邮件提醒你。到期后服务暂停；在保留期内续费可以恢复使用。保留期结束后的数据处理方式以服务条款为准。"],
     ["可以退款吗？", `首次购买后 ${days} 天内如无法正常使用，可提交工单申请全额退款；其他情况按剩余时长协商处理。详见退款政策。`],
-    ["企业可以对公付款、开具收据吗？", "可以。注册时选择企业账号并填写开票信息，下单后选择对公转账即可。每笔已支付订单都可以在账单页查看和打印收据。"],
-    ["一个账号可以持有多个订阅吗？", "可以。你可以为不同项目或团队分别购买订阅，并为每个订阅设置名称，续费和到期时间各自独立。"],
-    ["你们会要求我提供其他平台的账号或密码吗？", "不会，任何时候都不会。我们的员工也不会以任何理由向你索要第三方平台的密码、验证码或登录凭证。如有人以我们的名义索要，请立即联系官方客服。"],
-    ["能保证第三方平台的账号不受限制吗？", "不能，也不会做这样的承诺。各平台的账号与风控策略由平台自行决定，请遵守你所使用平台的服务条款。"],
+    ["你们会要求我提供其他平台的账号或密码吗？", "不会，任何时候都不会。我们的员工也不会以任何理由向你索要第三方平台的密码、验证码或登录凭证。"],
+    ["能保证第三方平台的账号或服务不受限制吗？", "不能，也不会做这样的承诺。独享设备不改变任何第三方平台的规则；各平台的账号与风控策略由平台自行决定，请遵守你所使用平台的服务条款。"],
+    ["ClauBridge 与 Apple 或 Anthropic 有合作关系吗？", "没有。ClauBridge 是独立运营的服务，与 Apple Inc.、Anthropic 及其产品不存在任何隶属、合作或授权关系。"],
   ];
   return (
     <section className="section alt" id="faq">
@@ -306,18 +396,19 @@ function Faq() {
   );
 }
 
+/* ------------------------------------------------------------------ Contact */
+
 function Contact() {
   const { data } = useConfig();
-  const hint = "添加时请备注「开通咨询」，方便我们更快回复。";
   return (
     <section className="section" id="contact">
       <div className="container">
-        <div className="card" style={{ padding: "44px", display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 40, alignItems: "center" }} id="contact-card">
+        <div className="card contact-card">
           <div>
             <div className="eyebrow">联系我们</div>
             <h2 className="serif" style={{ fontSize: 32, letterSpacing: "-0.02em" }}>有问题？直接找人聊。</h2>
             <p className="subtle" style={{ marginTop: 12 }}>
-              开通咨询、企业采购或使用中的任何问题，都可以添加客服微信。已注册用户也可以直接在客户中心提交工单，进度全程可查。
+              设备配置、企业采购或使用中的任何问题，都可以添加客服微信。已注册用户也可以直接在客户中心提交工单，进度全程可查。
             </p>
             <p className="small muted" style={{ marginTop: 14 }}>服务时间：{data?.support_hours ?? "—"}</p>
           </div>
@@ -334,12 +425,12 @@ function Contact() {
                 <CopyChip value={c.wechat} label="微信号" />
               </div>
             ))}
-            <p className="tiny muted">{hint}</p>
+            <p className="tiny muted">添加时请备注「开通咨询」，方便我们更快回复。</p>
             <Link to="/app/tickets/new" className="btn secondary block"><IUsers size={16} />已是客户？提交工单</Link>
+            <Link to="/status" className="btn ghost block"><IChat size={16} />查看服务状态</Link>
           </div>
         </div>
       </div>
-      <style>{`@media (max-width: 860px){ #contact-card{ grid-template-columns:minmax(0,1fr) !important; padding:28px !important; } }`}</style>
     </section>
   );
 }

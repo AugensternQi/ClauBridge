@@ -140,6 +140,10 @@ class PlanIn(BaseModel):
     is_active: bool = True
     is_featured: bool = False
     sort_order: int = 0
+    is_draft: bool = False
+    category_id: int | None = None
+    description: str | None = Field(None, max_length=2000)
+    fulfillment: Literal["standard", "manual"] = "standard"
 
 
 class PlanUpdateIn(BaseModel):
@@ -151,6 +155,57 @@ class PlanUpdateIn(BaseModel):
     is_active: bool | None = None
     is_featured: bool | None = None
     sort_order: int | None = None
+    is_draft: bool | None = None
+    category_id: int | None = None  # explicit null removes the category
+    description: str | None = Field(None, max_length=2000)  # explicit null clears it
+    fulfillment: Literal["standard", "manual"] | None = None
+
+
+class CategoryIn(BaseModel):
+    code: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9_-]+$")
+    name: str = Field(min_length=1, max_length=60)
+    description: str | None = Field(None, max_length=400)
+    is_visible: bool = True
+    sort_order: int = 0
+
+
+class CategoryUpdateIn(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=60)
+    description: str | None = Field(None, max_length=400)
+    is_visible: bool | None = None
+    sort_order: int | None = None
+
+
+class CampaignItemIn(BaseModel):
+    plan_id: int
+    price_cents: int = Field(gt=0, le=100_000_000)
+
+
+class CampaignIn(BaseModel):
+    """A reusable promotion. Datetimes must carry a time zone; null means "no bound"."""
+    name: str = Field(min_length=1, max_length=60)
+    description: str | None = Field(None, max_length=300)
+    enabled: bool = False
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    show_countdown: bool = False
+    include_renewals: bool = False
+    new_customers_only: bool = False
+    hold_minutes: int = Field(30, ge=5, le=1440)
+    items: list[CampaignItemIn] = Field(default_factory=list, max_length=50)
+
+
+class CampaignUpdateIn(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=60)
+    description: str | None = Field(None, max_length=300)
+    enabled: bool | None = None
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    show_countdown: bool | None = None
+    include_renewals: bool | None = None
+    new_customers_only: bool | None = None
+    hold_minutes: int | None = Field(None, ge=5, le=1440)
+    items: list[CampaignItemIn] | None = Field(None, max_length=50)
 
 
 class NodeIn(BaseModel):

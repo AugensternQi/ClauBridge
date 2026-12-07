@@ -5,7 +5,8 @@ import { IMenu, IX } from "../components/icons";
 import { useAuth } from "../lib/auth";
 
 const NAV = [
-  { to: "/#value", label: "产品" },
+  { to: "/#product", label: "产品" },
+  { to: "/#compare", label: "独享与共享" },
   { to: "/#pricing", label: "定价" },
   { to: "/#faq", label: "常见问题" },
   { to: "/status", label: "服务状态" },
@@ -112,6 +113,9 @@ function Footer() {
         </div>
         <div className="small muted" style={{ marginTop: 10 }}>
           {data?.site_name ?? "ClauBridge"} 为独立运营的服务，与 Anthropic 及其 Claude 产品不存在任何隶属、合作或授权关系。
+        </div>
+        <div className="small muted" style={{ marginTop: 6 }}>
+          Mac、Mac mini 与 macOS 是 Apple Inc. 在美国及其他国家和地区注册的商标。{data?.site_name ?? "ClauBridge"} 与 Apple Inc. 无关联，未获其赞助或认可；页面中的设备插图为示意。
         </div>
       </div>
     </footer>

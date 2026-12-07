@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, Route, Routes } from "react-router-dom";
 import {
-  IBell, ICart, IChart, IChat, IGear, IHome, ILayers, IMail, IMegaphone, IReceipt, IRefund, IScroll, IServer, IShield, ITag, IUser, IUsers,
+  IBell, ICart, IChart, IChat, IGear, IHome, ILayers, IMail, IMegaphone, IReceipt, IRefund, IScroll, IServer, IShield, ISpark, ITag, IUser, IUsers,
 } from "./components/icons";
 import AppShell, { type NavGroup } from "./layouts/AppShell";
 import PublicLayout from "./layouts/PublicLayout";
@@ -10,6 +10,7 @@ import { RequireAuth, useAuth } from "./lib/auth";
 import { Announcements, Nodes, Plans } from "./pages/admin/Catalog";
 import { CustomerDetail, Customers } from "./pages/admin/Customers";
 import Dashboard from "./pages/admin/Dashboard";
+import Promotions from "./pages/admin/Promotions";
 import { AdminTicketDetail, AdminTickets, Audit, Outbox, SiteSettings, Staff } from "./pages/admin/Ops";
 import { AdminOrderDetail, AdminOrders, AdminRefunds } from "./pages/admin/Orders";
 import { AdminSubscriptionDetail, AdminSubscriptions } from "./pages/admin/Subscriptions";
@@ -62,7 +63,8 @@ function AdminShell() {
       { to: "/admin/subscriptions", label: "订阅", icon: <ILayers />, perm: "subscriptions.view" },
       { to: "/admin/orders", label: "订单与收款", icon: <IReceipt />, perm: "orders.view", count: t?.transfers_to_confirm },
       { to: "/admin/refunds", label: "退款记录", icon: <IRefund />, perm: "orders.view" },
-      { to: "/admin/plans", label: "套餐与定价", icon: <ITag />, perm: "dashboard.view" },
+      { to: "/admin/plans", label: "产品与定价", icon: <ITag />, perm: "dashboard.view" },
+      { to: "/admin/promotions", label: "促销活动", icon: <ISpark />, perm: "dashboard.view" },
     ] },
     { title: "服务与支持", items: [
       { to: "/admin/tickets", label: "工单", icon: <IChat />, perm: "tickets.view", count: t?.open_tickets },
@@ -121,6 +123,7 @@ export default function App() {
         <Route path="orders/:id" element={<AdminOrderDetail />} />
         <Route path="refunds" element={<AdminRefunds />} />
         <Route path="plans" element={<Plans />} />
+        <Route path="promotions" element={<Promotions />} />
         <Route path="nodes" element={<Nodes />} />
         <Route path="tickets" element={<AdminTickets />} />
         <Route path="tickets/:id" element={<AdminTicketDetail />} />

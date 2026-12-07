@@ -74,7 +74,8 @@ def provision(db: Session, sub: Subscription, actor: User | None = None) -> Serv
         db.flush()
     elif svc.status in ("active", "suspended"):
         return svc
-    if provisioner.name == "manual":
+    if provisioner.name == "manual" or (sub.plan is not None and sub.plan.fulfillment == "manual"):
+        # Globally manual, or a product that is always staff-delivered (e.g. a dedicated device).
         return _await_manual_setup(db, sub, svc, actor)
     node = choose_node(db)
     if node is None:
@@ -134,7 +135,8 @@ def _notify_staff_provision_failure(db: Session, sub: Subscription, error: str) 
 
 def _svc_suspend(svc: ServiceAccount | None) -> None:
     if svc and svc.status == "active":
-        provisioner.suspend(svc.external_ref or "")
+        if svc.provider != "manual":
+            provisioner.suspend(svc.external_ref or "")
         svc.status = "suspended"
         _manual_action(svc, "需要暂停服务", "订阅已到期或被暂停，请停用该客户的接入。")
 
@@ -142,7 +144,8 @@ def _svc_suspend(svc: ServiceAccount | None) -> None:
 def _svc_resume_or_provision(db: Session, sub: Subscription, actor: User | None) -> None:
     svc = sub.service
     if svc and svc.status == "suspended":
-        provisioner.resume(svc.external_ref or "")
+        if svc.provider != "manual":
+            provisioner.resume(svc.external_ref or "")
         svc.status = "active"
         _manual_action(svc, "需要恢复服务", "订阅已恢复，请重新启用该客户的接入。")
     elif svc is None or svc.status in ("terminated", "failed", "provisioning"):
@@ -151,7 +154,7 @@ def _svc_resume_or_provision(db: Session, sub: Subscription, actor: User | None)
 
 def _svc_terminate(svc: ServiceAccount | None) -> None:
     if svc and svc.status in ("active", "suspended", "failed", "provisioning"):
-        if svc.external_ref:
+        if svc.external_ref and svc.provider != "manual":
             provisioner.terminate(svc.external_ref)
         if svc.status != "provisioning":
             _manual_action(svc, "需要回收服务", "订阅已终止，请回收该客户的接入资源。")

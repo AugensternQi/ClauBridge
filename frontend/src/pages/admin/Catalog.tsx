@@ -4,29 +4,39 @@ import { IMegaphone, IServer } from "../../components/icons";
 import { Button, Callout, ConfirmDialog, Empty, ErrorState, Field, LoadingBlock, Modal, PageHead, SimTag, StatusBadge, errMsg, useToast } from "../../components/ui";
 import { useConfig } from "../../components/brand";
 import { Countdown } from "../../components/pricing";
-import { type Promo, type PublicPlan, periodUnit, useCountdown } from "../../lib/pricing";
-import { api, patch, post } from "../../lib/api";
+import { type Category, type Promo, type PublicPlan, periodUnit, useCountdown } from "../../lib/pricing";
+import { api, del, patch, post } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { dateTime, relative, yuan, yuanToCents } from "../../lib/format";
 import { ANN_LEVEL, NODE_STATUS } from "../../lib/labels";
 import type { Announcement } from "../../lib/types";
 
 /* ------------------------------------------------------------------ Plans */
-type AdminPlan = Omit<PublicPlan, "quote" | "compare"> & { is_active: boolean; sort_order: number; active_subscriptions: number };
-const emptyPlan = { code: "", name: "", tagline: "", period_months: "1", price: "", intro: "", features: "", is_active: true, is_featured: false, sort_order: "0" };
+export type AdminPlan = Omit<PublicPlan, "quote" | "compare"> & { is_active: boolean; is_draft: boolean; fulfillment: "standard" | "manual"; sort_order: number; active_subscriptions: number };
+type AdminCategory = Category & { plan_count: number };
+type Availability = "draft" | "available" | "off";
+const AVAILABILITY: Record<Availability, [string, string, string]> = {
+  draft: ["草稿", "", "内部草稿：不在官网展示，不可购买"],
+  available: ["在售", "green", "官网展示并可下单（仍受「开放购买」总开关限制）"],
+  off: ["已下架", "", "不展示、不可购买；已有订阅不受影响"],
+};
+export const FULFILLMENT: Record<string, string> = { standard: "按系统设置开通", manual: "人工交付" };
+const availabilityOf = (p: { is_draft: boolean; is_active: boolean }): Availability => (p.is_draft ? "draft" : p.is_active ? "available" : "off");
+const emptyPlan = { code: "", name: "", tagline: "", period_months: "1", price: "", intro: "", features: "", availability: "draft" as Availability, is_featured: false, sort_order: "0", category_id: "", fulfillment: "standard", description: "" };
 const toCents = yuanToCents;
 
 export function Plans() {
   const { can } = useAuth();
   const toast = useToast();
   const q = useQuery({ queryKey: ["admin-plans"], queryFn: () => api<{ items: AdminPlan[] }>("/api/admin/plans") });
+  const cats = useQuery({ queryKey: ["admin-categories"], queryFn: () => api<{ items: AdminCategory[] }>("/api/admin/categories") });
   const [edit, setEdit] = useState<AdminPlan | null | "new">(null);
   const [f, setF] = useState(emptyPlan);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const open = (p: AdminPlan | "new") => {
     setErr("");
-    setF(p === "new" ? emptyPlan : { code: p.code, name: p.name, tagline: p.tagline ?? "", period_months: String(p.period_months), price: (p.price_cents / 100).toString(), intro: p.intro_price_cents != null ? (p.intro_price_cents / 100).toString() : "", features: p.features.join("\n"), is_active: p.is_active, is_featured: p.is_featured, sort_order: String(p.sort_order) });
+    setF(p === "new" ? emptyPlan : { code: p.code, name: p.name, tagline: p.tagline ?? "", period_months: String(p.period_months), price: (p.price_cents / 100).toString(), intro: p.intro_price_cents != null ? (p.intro_price_cents / 100).toString() : "", features: p.features.join("\n"), availability: availabilityOf(p), is_featured: p.is_featured, sort_order: String(p.sort_order), category_id: p.category ? String(p.category.id) : "", fulfillment: p.fulfillment, description: p.description ?? "" });
     setEdit(p);
   };
   const save = async () => {
@@ -34,40 +44,59 @@ export function Plans() {
     if (!price_cents || price_cents <= 0) { setErr("请输入有效价格"); return; }
     const intro_price_cents = f.intro.trim() ? toCents(f.intro) : null;
     if (intro_price_cents !== null && (!intro_price_cents || intro_price_cents >= price_cents)) { setErr("首期优惠价需大于 0 且低于常规价格；留空表示不设首期优惠"); return; }
-    const body = { name: f.name, tagline: f.tagline || null, price_cents, intro_price_cents, features: f.features.split("\n").map((s) => s.trim()).filter(Boolean), is_active: f.is_active, is_featured: f.is_featured, sort_order: Number(f.sort_order) || 0 };
+    const body = { name: f.name, tagline: f.tagline || null, price_cents, intro_price_cents, features: f.features.split("\n").map((s) => s.trim()).filter(Boolean),
+      is_active: f.availability === "available", is_draft: f.availability === "draft", is_featured: f.is_featured, sort_order: Number(f.sort_order) || 0,
+      category_id: f.category_id ? Number(f.category_id) : null, fulfillment: f.fulfillment, description: f.description.trim() || null };
     setBusy(true); setErr("");
     try {
       if (edit === "new") await post("/api/admin/plans", { ...body, code: f.code, period_months: Number(f.period_months) });
       else if (edit) await patch(`/api/admin/plans/${edit.id}`, body);
-      toast("套餐已保存"); setEdit(null); q.refetch();
+      toast("产品已保存"); setEdit(null); q.refetch();
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <>
-      <PageHead title="套餐与定价" desc="修改价格只影响新订单；已创建的订单按下单时锁定的价格结算。官网与客户中心会实时读取这里的配置。"
-        actions={can("plans.manage") && <Button variant="primary" onClick={() => open("new")}>新建套餐</Button>} />
-      <LaunchPromotion plans={q.data?.items ?? []} />
-      <h3 style={{ fontSize: 16, margin: "28px 0 14px" }}>套餐</h3>
+      <PageHead title="产品与定价" desc="修改价格只影响新订单；已创建的订单按下单时锁定的价格结算。官网与客户中心实时读取这里的配置。促销价格在「促销活动」中设置。"
+        actions={can("plans.manage") && <Button variant="primary" onClick={() => open("new")}>新建产品</Button>} />
       {q.isLoading && <div className="card"><LoadingBlock /></div>}
       {q.isError && <div className="card"><ErrorState error={q.error} /></div>}
-      <div className="grid c2">
-        {q.data?.items.map((p) => (
-          <div key={p.id} className="card pad stack" style={{ ["--gap" as any]: "12px", opacity: p.is_active ? 1 : 0.65 }}>
-            <div className="row between">
-              <div className="row" style={{ ["--gap" as any]: "8px" }}><strong style={{ fontSize: 17 }}>{p.name}</strong><span className="mono tiny muted">{p.code}</span></div>
-              <div className="row" style={{ ["--gap" as any]: "6px" }}>{p.is_featured && <span className="badge accent">推荐</span>}<span className={`badge ${p.is_active ? "green" : ""}`}>{p.is_active ? "在售" : "已下架"}</span></div>
+      {q.data && cats.data && [...cats.data.items.map((c) => ({ c, plans: q.data!.items.filter((p) => p.category?.id === c.id) })),
+        { c: null, plans: q.data.items.filter((p) => !p.category) }].filter((g) => g.c || g.plans.length).map((g) => (
+        <section key={g.c?.id ?? "none"} style={{ marginBottom: 28 }}>
+          <div className="row between wrap" style={{ margin: "4px 0 14px" }}>
+            <div className="row" style={{ ["--gap" as any]: "10px" }}>
+              <h3 style={{ fontSize: 16 }}>{g.c?.name ?? "未分类"}</h3>
+              {g.c && <span className="mono tiny muted">{g.c.code}</span>}
+              {g.c && !g.c.is_visible && <span className="badge">已隐藏</span>}
             </div>
-            <div className="serif num" style={{ fontSize: 30 }}>{yuan(p.price_cents)}<span className="small muted" style={{ fontFamily: "var(--font-sans)" }}> / {periodUnit(p.period_months)}（常规 / 续费价）</span></div>
-            {p.intro_price_cents != null
-              ? <div className="small"><span className="badge">新用户首{periodUnit(p.period_months)}</span> <span className="num">{yuan(p.intro_price_cents)}</span><span className="muted">，之后每{periodUnit(p.period_months)} {yuan(p.price_cents)}</span></div>
-              : <div className="small muted">无首期优惠</div>}
-            <div className="small muted">折合 {yuan(p.monthly_equivalent_cents, { decimals: true })}/月 · {p.active_subscriptions} 个生效订阅</div>
-            <ul className="small subtle" style={{ margin: 0, paddingLeft: 18 }}>{p.features.map((x) => <li key={x}>{x}</li>)}</ul>
-            {can("plans.manage") && <div><Button size="sm" onClick={() => open(p)}>编辑</Button></div>}
+            {g.c?.description && <span className="small muted">{g.c.description}</span>}
           </div>
-        ))}
-      </div>
-      <Modal wide open={edit !== null} onClose={() => setEdit(null)} title={edit === "new" ? "新建套餐" : "编辑套餐"}
+          {g.plans.length === 0 && <div className="card pad small muted">该分类下暂无产品。</div>}
+          <div className="grid c2">
+            {g.plans.map((p) => {
+              const [label, tone] = AVAILABILITY[availabilityOf(p)];
+              return (
+                <div key={p.id} className="card pad stack" style={{ ["--gap" as any]: "12px", opacity: p.is_active ? 1 : 0.8 }}>
+                  <div className="row between">
+                    <div className="row" style={{ ["--gap" as any]: "8px" }}><strong style={{ fontSize: 17 }}>{p.name}</strong><span className="mono tiny muted">{p.code}</span></div>
+                    <div className="row" style={{ ["--gap" as any]: "6px" }}>{p.is_featured && <span className="badge accent">推荐</span>}<span className={`badge ${tone}`}>{label}</span></div>
+                  </div>
+                  <div className="serif num" style={{ fontSize: 30 }}>{yuan(p.price_cents)}<span className="small muted" style={{ fontFamily: "var(--font-sans)" }}> / {periodUnit(p.period_months)}（常规 / 续费价）</span></div>
+                  {p.intro_price_cents != null
+                    ? <div className="small"><span className="badge">新用户首{periodUnit(p.period_months)}</span> <span className="num">{yuan(p.intro_price_cents)}</span><span className="muted">，之后每{periodUnit(p.period_months)} {yuan(p.price_cents)}</span></div>
+                    : <div className="small muted">无首期优惠</div>}
+                  <div className="small muted">折合 {yuan(p.monthly_equivalent_cents, { decimals: true })}/月 · {FULFILLMENT[p.fulfillment]} · {p.active_subscriptions} 个生效订阅</div>
+                  {p.description && <p className="small subtle" style={{ lineHeight: 1.7 }}>{p.description}</p>}
+                  {p.features.length > 0 && <ul className="small subtle" style={{ margin: 0, paddingLeft: 18 }}>{p.features.map((x) => <li key={x}>{x}</li>)}</ul>}
+                  {can("plans.manage") && <div><Button size="sm" onClick={() => open(p)}>编辑</Button></div>}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+      <Categories items={cats.data?.items ?? []} onChange={() => { cats.refetch(); q.refetch(); }} />
+      <Modal wide open={edit !== null} onClose={() => setEdit(null)} title={edit === "new" ? "新建产品" : "编辑产品"}
         footer={<><Button variant="ghost" onClick={() => setEdit(null)}>取消</Button><Button variant="primary" loading={busy} onClick={save}>保存</Button></>}>
         <div className="stack">
           <div className="grid c2">
@@ -77,10 +106,28 @@ export function Plans() {
             <Field label="常规价格（元）" hint="每次续费及老用户购买的价格"><input className="input" type="text" inputMode="decimal" autoComplete="off" placeholder="例如 699" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
             <Field label="新用户首期价（元，可选）" hint="仅首次付款的新用户第一个周期适用；留空表示不设"><input className="input" type="text" inputMode="decimal" autoComplete="off" placeholder="例如 599" value={f.intro} onChange={(e) => setF({ ...f, intro: e.target.value })} /></Field>
           </div>
+          <div className="grid c3">
+            <Field label="可售状态" hint={AVAILABILITY[f.availability][2]}>
+              <select className="select" value={f.availability} onChange={(e) => setF({ ...f, availability: e.target.value as Availability })}>
+                {(Object.keys(AVAILABILITY) as Availability[]).map((k) => <option key={k} value={k}>{AVAILABILITY[k][0]}</option>)}
+              </select>
+            </Field>
+            <Field label="产品分类">
+              <select className="select" value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}>
+                <option value="">未分类</option>
+                {(cats.data?.items ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
+            <Field label="交付方式" hint={f.fulfillment === "manual" ? "付款后由员工交付并录入接入信息" : "跟随系统的开通方式"}>
+              <select className="select" value={f.fulfillment} onChange={(e) => setF({ ...f, fulfillment: e.target.value })}>
+                <option value="standard">{FULFILLMENT.standard}</option><option value="manual">{FULFILLMENT.manual}</option>
+              </select>
+            </Field>
+          </div>
           <Field label="副标题"><input className="input" value={f.tagline} onChange={(e) => setF({ ...f, tagline: e.target.value })} maxLength={160} /></Field>
+          <Field label="产品描述（可选）" hint="展示在产品卡片上，最多 2000 字。请只写已核实、能兑现的内容。"><textarea className="textarea" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={2000} /></Field>
           <Field label="权益说明" hint="每行一条，最多 12 条。请只写能兑现的内容。"><textarea className="textarea" value={f.features} onChange={(e) => setF({ ...f, features: e.target.value })} /></Field>
           <div className="row wrap" style={{ ["--gap" as any]: "20px" }}>
-            <label className="check"><input type="checkbox" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} />在售</label>
             <label className="check"><input type="checkbox" checked={f.is_featured} onChange={(e) => setF({ ...f, is_featured: e.target.checked })} />标记为推荐</label>
             <label className="row small">排序 <input className="input sm" style={{ width: 80 }} type="number" value={f.sort_order} onChange={(e) => setF({ ...f, sort_order: e.target.value })} /></label>
           </div>
@@ -88,6 +135,65 @@ export function Plans() {
         </div>
       </Modal>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ Categories */
+function Categories({ items, onChange }: { items: AdminCategory[]; onChange: () => void }) {
+  const { can } = useAuth();
+  const toast = useToast();
+  const manage = can("plans.manage");
+  const [edit, setEdit] = useState<AdminCategory | "new" | null>(null);
+  const [f, setF] = useState({ code: "", name: "", description: "", is_visible: true, sort_order: "0" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const open = (c: AdminCategory | "new") => {
+    setErr("");
+    setF(c === "new" ? { code: "", name: "", description: "", is_visible: true, sort_order: "0" }
+      : { code: c.code, name: c.name, description: c.description ?? "", is_visible: c.is_visible, sort_order: String(c.sort_order) });
+    setEdit(c);
+  };
+  const save = async () => {
+    const body = { name: f.name, description: f.description.trim() || null, is_visible: f.is_visible, sort_order: Number(f.sort_order) || 0 };
+    setBusy(true); setErr("");
+    try {
+      if (edit === "new") await post("/api/admin/categories", { ...body, code: f.code });
+      else if (edit) await patch(`/api/admin/categories/${edit.id}`, body);
+      toast("分类已保存"); setEdit(null); onChange();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card">
+      <div className="card-head"><h3>产品分类</h3>{manage && <Button size="sm" onClick={() => open("new")}>新建分类</Button>}</div>
+      <div className="table-wrap"><table className="table">
+        <thead><tr><th>分类</th><th>说明</th><th>官网</th><th className="right">产品数</th>{manage && <th className="right">操作</th>}</tr></thead>
+        <tbody>{items.length === 0 ? <tr><td colSpan={5} className="muted small">暂无分类</td></tr> : items.map((c) => (
+          <tr key={c.id}>
+            <td><strong>{c.name}</strong><div className="mono tiny muted">{c.code}</div></td>
+            <td className="small subtle">{c.description ?? "—"}</td>
+            <td><span className={`badge ${c.is_visible ? "green" : ""}`}>{c.is_visible ? "展示" : "隐藏"}</span></td>
+            <td className="right num">{c.plan_count}</td>
+            {manage && <td className="right"><Button size="sm" variant="ghost" onClick={() => open(c)}>编辑</Button>
+              {c.plan_count === 0 && <Button size="sm" variant="ghost" onClick={async () => { try { await del(`/api/admin/categories/${c.id}`); toast("分类已删除"); onChange(); } catch (e) { toast(errMsg(e), "error"); } }}>删除</Button>}</td>}
+          </tr>
+        ))}</tbody>
+      </table></div>
+      <Modal open={edit !== null} onClose={() => setEdit(null)} title={edit === "new" ? "新建分类" : "编辑分类"}
+        footer={<><Button variant="ghost" onClick={() => setEdit(null)}>取消</Button><Button variant="primary" loading={busy} onClick={save}>保存</Button></>}>
+        <div className="stack">
+          <div className="grid c2">
+            <Field label="代码" hint="小写字母、数字、- 或 _，创建后不可修改"><input className="input" value={f.code} disabled={edit !== "new"} onChange={(e) => setF({ ...f, code: e.target.value })} /></Field>
+            <Field label="名称"><input className="input" value={f.name} maxLength={60} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+          </div>
+          <Field label="说明（可选）"><input className="input" value={f.description} maxLength={400} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
+          <div className="row wrap" style={{ ["--gap" as any]: "20px" }}>
+            <label className="check"><input type="checkbox" checked={f.is_visible} onChange={(e) => setF({ ...f, is_visible: e.target.checked })} />在官网展示（隐藏后该分类下的产品不展示、不可购买）</label>
+            <label className="row small">排序 <input className="input sm" style={{ width: 80 }} type="number" value={f.sort_order} onChange={(e) => setF({ ...f, sort_order: e.target.value })} /></label>
+          </div>
+          {err && <Callout tone="danger">{err}</Callout>}
+        </div>
+      </Modal>
+    </div>
   );
 }
 
@@ -106,7 +212,7 @@ const PROMO_STATUS: Record<string, [string, string]> = {
 const toLocalInput = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 8 * 3600e3).toISOString().slice(0, 16) : "");
 const fromLocalInput = (v: string) => new Date(`${v}:00+08:00`).toISOString();
 
-function LaunchPromotion({ plans }: { plans: AdminPlan[] }) {
+export function LaunchPromotion({ plans }: { plans: AdminPlan[] }) {
   const { can } = useAuth();
   const toast = useToast();
   const cfg = useConfig();
@@ -151,7 +257,7 @@ function LaunchPromotion({ plans }: { plans: AdminPlan[] }) {
   return (
     <div className="card">
       <div className="card-head">
-        <h3>正式上线与限时优惠</h3>
+        <h3>正式上线限时优惠<span className="small muted" style={{ fontWeight: 400 }}>（独立活动）</span></h3>
         <span className={`badge ${tone}`}>{label}</span>
       </div>
       <div className="card-body stack" style={{ ["--gap" as any]: "16px" }}>

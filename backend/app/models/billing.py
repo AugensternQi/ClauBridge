@@ -12,16 +12,32 @@ from app.models.base import TimestampMixin, check_in
 ORDER_STATUSES = ("pending", "paid", "cancelled", "expired", "refunded", "partially_refunded")
 ORDER_KINDS = ("new", "renewal")
 # How an order's amount was determined (see app/services/pricing.py).
-PRICE_TYPES = ("regular", "intro", "launch_promo")
+PRICE_TYPES = ("regular", "intro", "launch_promo", "campaign")
+# How a paid subscription is delivered: "standard" follows PC_PROVISIONER; "manual" is always staff-delivered.
+FULFILLMENT_METHODS = ("standard", "manual")
 PAYMENT_STATUSES = ("succeeded", "failed")
 REFUND_STATUSES = ("completed", "failed")
+
+
+class ProductCategory(TimestampMixin, Base):
+    """A product line (e.g. network service, dedicated Mac mini). Plans belong to at most one."""
+    __tablename__ = "product_categories"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str | None] = mapped_column(String(400))
+    is_visible: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class Plan(TimestampMixin, Base):
     __tablename__ = "plans"
     __table_args__ = (CheckConstraint("price_cents > 0", name="ck_plans_price_positive"),
                       CheckConstraint("period_months > 0", name="ck_plans_period_positive"),
-                      CheckConstraint("intro_price_cents IS NULL OR intro_price_cents > 0", name="ck_plans_intro_positive"))
+                      CheckConstraint("intro_price_cents IS NULL OR intro_price_cents > 0", name="ck_plans_intro_positive"),
+                      CheckConstraint("NOT (is_draft AND is_active)", name="ck_plans_draft_not_active"),
+                      CheckConstraint(check_in("fulfillment", FULFILLMENT_METHODS), name="ck_plans_fulfillment"))
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     code: Mapped[str] = mapped_column(String(40), unique=True)
@@ -37,6 +53,52 @@ class Plan(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_featured: Mapped[bool] = mapped_column(Boolean, default=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # Availability: draft (internal, never listed or sold) -> is_active (listed and purchasable) or off-sale.
+    is_draft: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("product_categories.id"))
+    description: Mapped[str | None] = mapped_column(Text)
+    fulfillment: Mapped[str] = mapped_column(String(16), default="standard", server_default="standard")
+
+    category: Mapped["ProductCategory | None"] = relationship()
+
+
+class Promotion(TimestampMixin, Base):
+    """A reusable price campaign. Separate from the one-time launch promotion (site settings).
+
+    Active = enabled and now within [starts_at, ends_at) (either bound optional). Outside that window
+    quotes fall back to regular prices automatically; orders keep the price locked when created."""
+    __tablename__ = "promotions"
+    __table_args__ = (CheckConstraint("ends_at IS NULL OR starts_at IS NULL OR ends_at > starts_at", name="ck_promotions_window"),
+                      CheckConstraint("hold_minutes BETWEEN 5 AND 1440", name="ck_promotions_hold"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str | None] = mapped_column(String(300))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    show_countdown: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    include_renewals: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    new_customers_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Campaign-priced orders must be paid within this many minutes (the price is locked for that long).
+    hold_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+
+    items: Mapped[list["PromotionItem"]] = relationship(back_populates="promotion", cascade="all, delete-orphan",
+                                                        order_by="PromotionItem.id")
+
+
+class PromotionItem(Base):
+    __tablename__ = "promotion_items"
+    __table_args__ = (UniqueConstraint("promotion_id", "plan_id", name="uq_promotion_items_plan"),
+                      CheckConstraint("price_cents > 0", name="ck_promotion_items_price_positive"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    promotion_id: Mapped[int] = mapped_column(ForeignKey("promotions.id", ondelete="CASCADE"), index=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plans.id"))
+    price_cents: Mapped[int] = mapped_column(Integer)
+
+    promotion: Mapped["Promotion"] = relationship(back_populates="items")
+    plan: Mapped["Plan"] = relationship()
 
 
 class Order(TimestampMixin, Base):
@@ -70,6 +132,7 @@ class Order(TimestampMixin, Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     customer_note: Mapped[str | None] = mapped_column(String(300))
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    promotion_id: Mapped[int | None] = mapped_column(ForeignKey("promotions.id"))
 
     plan: Mapped["Plan"] = relationship()
     user = relationship("User")

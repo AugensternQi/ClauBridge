@@ -23,6 +23,7 @@ from app.models import (
     Node, Order, Organization, Payment, Plan, ServiceAccount, Subscription, SubscriptionEvent, Ticket, TicketMessage,
     User,
 )
+from app.models import ProductCategory
 from app.models.base import utcnow
 from app.services import health
 from app.services.billing import plan_snapshot
@@ -48,9 +49,13 @@ NODES = [
 
 def seed() -> None:
     with SessionLocal() as db:
+        cat = db.scalar(select(ProductCategory).where(ProductCategory.code == "network"))
+        if cat is None:
+            cat = ProductCategory(code="network", name="网络连接服务", sort_order=10)
+            db.add(cat); db.flush()
         for p in PLANS:
             if not db.scalar(select(Plan).where(Plan.code == p["code"])):
-                db.add(Plan(**p, currency="CNY"))
+                db.add(Plan(**p, currency="CNY", category_id=cat.id))
         # Simulated nodes are for development only; in production staff add real nodes (TCP-checked).
         production = get_settings().env == "production"
         if not production:
