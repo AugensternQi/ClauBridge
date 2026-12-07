@@ -28,5 +28,5 @@ case "${1:-status}" in
     grep -q auth_basic "$SNIP" 2>/dev/null && echo "restricted (password gate)" || echo "public"; exit 0 ;;
   *) echo "usage: $0 restricted|public|status"; exit 1 ;;
 esac
-if [ "$reload" = 1 ]; then nginx -t && systemctl reload nginx; fi
+if [ "$reload" = 1 ]; then nginx -t; systemctl reload nginx; fi
 echo "access: $1"

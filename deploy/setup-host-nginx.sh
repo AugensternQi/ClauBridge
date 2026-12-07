@@ -26,7 +26,7 @@ server {
 CONF
   ln -sf /etc/nginx/sites-available/claubridge /etc/nginx/sites-enabled/claubridge
   rm -f /etc/nginx/sites-enabled/default
-  nginx -t && systemctl enable --now nginx && systemctl reload nginx
+  nginx -t; systemctl enable --now nginx; systemctl reload nginx
   certbot certonly --webroot -w /var/www/certbot -d "$DOMAIN" -d "www.$DOMAIN" \
     --email "$EMAIL" --agree-tos --no-eff-email --non-interactive
 fi
@@ -52,5 +52,5 @@ printf '#!/bin/sh\nsystemctl reload nginx\n' > /etc/letsencrypt/renewal-hooks/de
 chmod 755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
 systemctl enable --now certbot.timer >/dev/null 2>&1 || true
 
-nginx -t && systemctl enable nginx >/dev/null && systemctl reload nginx
+nginx -t; systemctl enable nginx >/dev/null; systemctl reload nginx
 echo "host nginx configured for https://$DOMAIN"
