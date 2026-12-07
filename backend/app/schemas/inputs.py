@@ -205,12 +205,13 @@ class CustomerUpdateIn(BaseModel):
 class StaffCreateIn(BaseModel):
     email: EmailStr
     display_name: str = Field(min_length=1, max_length=60)
-    role: Literal["support", "admin", "owner"]
+    # ClauBridge has two account types: owners (full back office) and customers.
+    role: Literal["owner"] = "owner"
     password: str = Field(min_length=1, max_length=128)
 
 
 class RoleIn(BaseModel):
-    role: Literal["customer", "support", "admin", "owner"]
+    role: Literal["customer", "owner"]
 
 
 class PromotionUpdateIn(BaseModel):

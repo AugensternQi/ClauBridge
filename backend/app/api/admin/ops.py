@@ -95,7 +95,7 @@ def bulk_tickets(body: BulkTicketIn, ctx: Ctx = Depends(require("tickets.reply")
 def staff(_: Ctx = Depends(require_staff), db: Session = Depends(get_db)) -> dict:
     rows = db.scalars(select(User).where(User.role != "customer").order_by(User.id)).all()
     return {"items": [S.user_admin(u) for u in rows],
-            "roles": [{"role": r, "label": ROLE_LABELS[r], "permissions": sorted(ROLE_PERMISSIONS[r])} for r in ROLE_LABELS],
+            "roles": [{"role": r, "label": ROLE_LABELS[r], "permissions": sorted(ROLE_PERMISSIONS[r])} for r in ("owner", "customer")],
             "permissions": PERMISSIONS}
 
 

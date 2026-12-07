@@ -71,7 +71,7 @@ function AdminShell() {
       { to: "/admin/outbox", label: "邮件发件箱", icon: <IMail />, perm: "outbox.view" },
     ] },
     { title: "系统", items: [
-      { to: "/admin/staff", label: "员工与权限", icon: <IShield /> },
+      { to: "/admin/staff", label: "所有者账号", icon: <IShield /> },
       { to: "/admin/audit", label: "审计日志", icon: <IScroll />, perm: "audit.view" },
       { to: "/admin/settings", label: "系统设置", icon: <IGear />, perm: "settings.manage" },
     ] },

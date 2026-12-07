@@ -168,33 +168,33 @@ export function Staff() {
   const toast = useToast();
   const q = useQuery({ queryKey: ["staff"], queryFn: () => api<StaffResp>("/api/admin/staff") });
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ email: "", display_name: "", role: "support", password: "" });
+  const [f, setF] = useState({ email: "", display_name: "", role: "owner", password: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [roleChange, setRoleChange] = useState<{ id: number; name: string; role: string } | null>(null);
   const manage = can("staff.manage");
   const create = async () => {
     setBusy(true); setErr("");
-    try { await post("/api/admin/staff", f); toast("员工已添加，请将初始密码安全地告知对方"); setOpen(false); q.refetch(); }
+    try { await post("/api/admin/staff", f); toast("所有者账号已添加，请将初始密码安全地告知对方"); setOpen(false); q.refetch(); }
     catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <>
-      <PageHead title="员工与权限" desc="角色决定权限。修改角色或停用账号后，对方需重新登录。"
-        actions={manage && <Button variant="primary" onClick={() => { setF({ email: "", display_name: "", role: "support", password: "" }); setErr(""); setOpen(true); }}>添加员工</Button>} />
+      <PageHead title="所有者账号" desc="后台只有「所有者」一种角色，拥有全部管理权限；其余账号均为客户。修改角色或停用账号后，对方需重新登录。"
+        actions={manage && <Button variant="primary" onClick={() => { setF({ email: "", display_name: "", role: "owner", password: "" }); setErr(""); setOpen(true); }}>添加所有者</Button>} />
       {q.isLoading && <div className="card"><LoadingBlock /></div>}
       {q.isError && <div className="card"><ErrorState error={q.error} /></div>}
       {q.data && (
         <div className="stack" style={{ ["--gap" as any]: "20px" }}>
           <div className="card"><div className="table-wrap"><table className="table">
-            <thead><tr><th>员工</th><th>角色</th><th>状态</th><th>最近登录</th>{manage && <th className="right">操作</th>}</tr></thead>
+            <thead><tr><th>账号</th><th>角色</th><th>状态</th><th>最近登录</th>{manage && <th className="right">操作</th>}</tr></thead>
             <tbody>{q.data.items.map((s) => (
               <tr key={s.id}>
                 <td><strong>{s.display_name}</strong>{s.id === user?.id && <span className="tiny muted">（我）</span>}<div className="tiny muted">{s.email}</div></td>
                 <td>
                   {manage && s.id !== user?.id ? (
                     <select className="select sm" style={{ width: "auto" }} value={s.role} onChange={(e) => setRoleChange({ id: s.id, name: s.display_name, role: e.target.value })}>
-                      {["support", "admin", "owner", "customer"].map((r) => <option key={r} value={r}>{ROLE[r]}{r === "customer" ? "（移出员工）" : ""}</option>)}
+                      {[...new Set([s.role, "owner", "customer"])].map((r) => <option key={r} value={r}>{ROLE[r]}{r === "customer" ? "（移出后台）" : ""}</option>)}
                     </select>
                   ) : ROLE[s.role]}
                 </td>
@@ -204,23 +204,13 @@ export function Staff() {
               </tr>
             ))}</tbody>
           </table></div></div>
-          <div className="card">
-            <div className="card-head"><h3>角色权限一览</h3></div>
-            <div className="table-wrap"><table className="table">
-              <thead><tr><th>权限</th>{q.data.roles.filter((r) => r.role !== "customer").map((r) => <th key={r.role} style={{ textAlign: "center" }}>{r.label}</th>)}</tr></thead>
-              <tbody>{Object.entries(q.data.permissions).map(([p, label]) => (
-                <tr key={p}><td className="small">{label}</td>{q.data!.roles.filter((r) => r.role !== "customer").map((r) => <td key={r.role} style={{ textAlign: "center", color: r.permissions.includes(p) ? "var(--moss)" : "var(--ink-4)" }}>{r.permissions.includes(p) ? "✓" : "—"}</td>)}</tr>
-              ))}</tbody>
-            </table></div>
-          </div>
         </div>
       )}
-      <Modal open={open} onClose={() => setOpen(false)} title="添加员工"
+      <Modal open={open} onClose={() => setOpen(false)} title="添加所有者"
         footer={<><Button variant="ghost" onClick={() => setOpen(false)}>取消</Button><Button variant="primary" loading={busy} onClick={create}>添加</Button></>}>
         <div className="stack">
           <Field label="邮箱"><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
           <Field label="称呼"><input className="input" value={f.display_name} onChange={(e) => setF({ ...f, display_name: e.target.value })} /></Field>
-          <Field label="角色"><select className="select" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}><option value="support">客服</option><option value="admin">管理员</option><option value="owner">所有者</option></select></Field>
           <Field label="初始密码" hint="至少 10 位。请通过安全渠道告知对方，并提醒其登录后修改。"><input className="input" type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
           {err && <Callout tone="danger">{err}</Callout>}
         </div>

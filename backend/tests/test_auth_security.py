@@ -263,9 +263,25 @@ def test_last_owner_cannot_be_demoted(admin):
     make_user("owner2@example.com", role="admin")
     with SessionLocal() as db:
         boss = db.scalar(select(User).where(User.email == "boss@example.com"))
-    assert admin.put(f"/api/admin/users/{boss.id}/role", json={"role": "admin"}).status_code == 403  # self
+    assert admin.put(f"/api/admin/users/{boss.id}/role", json={"role": "customer"}).status_code == 403  # self
 
 
 def test_no_secrets_in_serialized_user(customer):
     me = customer.get("/api/auth/me").json()["user"]
     assert "password_hash" not in me and "failed_login_count" not in me
+
+
+def test_only_owner_and_customer_roles_are_assignable(admin):
+    r = admin.post("/api/admin/staff", json={"email": "s1@example.com", "display_name": "s", "role": "support", "password": "Owner-Pass-2026"})
+    assert r.status_code == 422
+    r = admin.post("/api/admin/staff", json={"email": "o2@example.com", "display_name": "o", "password": "Owner-Pass-2026"})
+    assert r.status_code == 200, r.text
+    with SessionLocal() as db:
+        o2 = db.scalar(select(User).where(User.email == "o2@example.com"))
+        assert o2.role == "owner"
+    assert admin.put(f"/api/admin/users/{o2.id}/role", json={"role": "admin"}).status_code == 422
+    assert admin.put(f"/api/admin/users/{o2.id}/role", json={"role": "customer"}).status_code == 200
+    c = Api()
+    assert c.post("/api/auth/login", json={"email": "o2@example.com", "password": "Owner-Pass-2026"}).status_code == 200
+    me = c.get("/api/auth/me").json()["user"]
+    assert me["role"] == "customer" and me["is_staff"] is False
